@@ -47,7 +47,7 @@ jobs:
               if count == 0:
                   updated, count = re.subn(
                       r"(compileSdkVersion\s+)flutter\.compileSdkVersion\b",
-                      r"\\g<1>36",
+                      lambda match: match.group(1) + "36",
                       content,
                   )
               if count:
