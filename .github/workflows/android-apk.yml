@@ -27,6 +27,36 @@ jobs:
           cache: true
       - name: Generate Android platform files
         run: flutter create --platforms=android --org com.khalidropid --project-name ai_media_player .
+      - name: Set Android compile SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          found = False
+          for path in candidates:
+              if not path.exists():
+                  continue
+              content = path.read_text()
+              updated, count = re.subn(
+                  r"(compileSdk\\s*=\\s*)flutter\\.compileSdkVersion\\b",
+                  r"\\g<1>36",
+                  content,
+              )
+              if count == 0:
+                  updated, count = re.subn(
+                      r"(compileSdkVersion\\s+)flutter\\.compileSdkVersion\\b",
+                      r"\\g<1>36",
+                      content,
+                  )
+              if count:
+                  path.write_text(updated)
+                  print(f"Updated {path}: compileSdk=36")
+                  found = True
+          if not found:
+              raise SystemExit("Could not find Flutter compileSdkVersion in generated Gradle files")
+          PY
       - name: Add Internet permission
         run: |
           sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
