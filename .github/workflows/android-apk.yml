@@ -27,35 +27,75 @@ jobs:
           cache: true
       - name: Generate Android platform files
         run: flutter create --platforms=android --org com.khalidropid --project-name ai_media_player .
-      - name: Set Android compile SDK
+      - name: Set Android compile SDK for all Android modules
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
 
-          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
-          found = False
-          for path in candidates:
+          app_candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          app_updated = False
+          for path in app_candidates:
               if not path.exists():
                   continue
               content = path.read_text()
               updated, count = re.subn(
-                  r"(compileSdk\s*=\s*)flutter\.compileSdkVersion\b",
-                  r"\g<1>36",
+                  r"(compileSdk\\s*=\\s*)flutter\\.compileSdkVersion\\b",
+                  r"\\g<1>36",
                   content,
               )
               if count == 0:
                   updated, count = re.subn(
-                      r"(compileSdkVersion\s+)flutter\.compileSdkVersion\b",
+                      r"(compileSdkVersion\\s+)flutter\\.compileSdkVersion\\b",
                       lambda match: match.group(1) + "36",
                       content,
                   )
               if count:
                   path.write_text(updated)
-                  print(f"Updated {path}: compileSdk=36")
-                  found = True
-          if not found:
-              raise SystemExit("Could not find Flutter compileSdkVersion in generated Gradle files")
+                  print(f"Updated application compileSdk in {path}")
+                  app_updated = True
+          if not app_updated:
+              raise SystemExit("Could not update application compileSdk")
+
+          groovy = Path("android/build.gradle")
+          kotlin = Path("android/build.gradle.kts")
+          if groovy.exists():
+              root = groovy
+              block = """
+          // Force Android library plugins to use the same supported compile SDK.
+          subprojects {
+              afterEvaluate {
+                  def androidExtension = extensions.findByName("android")
+                  if (androidExtension != null) {
+                      androidExtension.compileSdkVersion(36)
+                  }
+              }
+          }
+          """
+          elif kotlin.exists():
+              root = kotlin
+              block = """
+          // Force Android library plugins to use the same supported compile SDK.
+          subprojects {
+              afterEvaluate {
+                  val androidExtension = extensions.findByName("android")
+                  if (androidExtension != null) {
+                      androidExtension.javaClass.methods
+                          .firstOrNull { it.name == "compileSdkVersion" && it.parameterCount == 1 }
+                          ?.invoke(androidExtension, 36)
+                          ?: throw GradleException("Unable to set compileSdkVersion=36 for $name")
+                  }
+              }
+          }
+          """
+          else:
+              raise SystemExit("Generated Android root Gradle file not found")
+
+          content = root.read_text()
+          marker = "Force Android library plugins to use the same supported compile SDK."
+          if marker not in content:
+              root.write_text(content.rstrip() + "\\n\\n" + block.strip() + "\\n")
+          print(f"Configured all Android modules in {root} to compile against SDK 36")
           PY
       - name: Add Internet permission
         run: |
