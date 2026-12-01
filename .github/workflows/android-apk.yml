@@ -40,13 +40,13 @@ jobs:
                   continue
               content = path.read_text()
               updated, count = re.subn(
-                  r"(compileSdk\\s*=\\s*)flutter\\.compileSdkVersion\\b",
-                  r"\\g<1>36",
+                  r"(compileSdk\s*=\s*)flutter\.compileSdkVersion\b",
+                  r"\g<1>36",
                   content,
               )
               if count == 0:
                   updated, count = re.subn(
-                      r"(compileSdkVersion\\s+)flutter\\.compileSdkVersion\\b",
+                      r"(compileSdkVersion\s+)flutter\.compileSdkVersion\b",
                       r"\\g<1>36",
                       content,
                   )
