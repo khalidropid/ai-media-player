@@ -32,60 +32,41 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          app_candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
-          app_updated = False
-          for path in app_candidates:
-              if not path.exists():
-                  continue
-              content = path.read_text()
+          app_kts = Path("android/app/build.gradle.kts")
+          app_groovy = Path("android/app/build.gradle")
+          if app_kts.exists():
+              content = app_kts.read_text()
               updated = content.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
-              updated = updated.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36")
-              if updated != content:
-                  path.write_text(updated)
-                  print(f"Updated application compileSdk in {path}")
-                  app_updated = True
-          if not app_updated:
-              raise SystemExit("Could not update application compileSdk")
-
-          groovy = Path("android/build.gradle")
-          kotlin = Path("android/build.gradle.kts")
-          if groovy.exists():
-              root = groovy
-              block = """
-          // Force Android library plugins to use the same supported compile SDK.
-          subprojects {
-              afterEvaluate {
-                  def androidExtension = extensions.findByName("android")
-                  if (androidExtension != null) {
-                      androidExtension.compileSdkVersion(36)
-                  }
-              }
-          }
-          """
-          elif kotlin.exists():
-              root = kotlin
-              block = """
-          // Force Android library plugins to use the same supported compile SDK.
-          subprojects {
-              afterEvaluate {
-                  val androidExtension = extensions.findByName("android")
-                  if (androidExtension != null) {
-                      androidExtension.javaClass.methods
-                          .firstOrNull { it.name == "compileSdkVersion" && it.parameterCount == 1 }
-                          ?.invoke(androidExtension, 36)
-                          ?: throw GradleException("Unable to set compileSdkVersion=36 for $name")
-                  }
-              }
-          }
-          """
+              if updated == content:
+                  raise SystemExit("Could not locate app compileSdk in build.gradle.kts")
+              app_kts.write_text(updated)
+          elif app_groovy.exists():
+              content = app_groovy.read_text()
+              updated = content.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36")
+              if updated == content:
+                  raise SystemExit("Could not locate app compileSdk in build.gradle")
+              app_groovy.write_text(updated)
           else:
-              raise SystemExit("Generated Android root Gradle file not found")
+              raise SystemExit("Android app Gradle file not found")
 
+          root = Path("android/build.gradle.kts")
+          if not root.exists():
+              raise SystemExit("Expected generated android/build.gradle.kts")
           content = root.read_text()
-          marker = "Force Android library plugins to use the same supported compile SDK."
+          marker = "Configure Android library modules to compile against SDK 36."
           if marker not in content:
+              block = """
+          // Configure Android library modules to compile against SDK 36.
+          subprojects {
+              plugins.withId("com.android.library") {
+                  extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+                      compileSdk = 36
+                  }
+              }
+          }
+          """
               root.write_text(content.rstrip() + chr(10) + chr(10) + block.strip() + chr(10))
-          print(f"Configured all Android modules in {root} to compile against SDK 36")
+          print("Configured app and Android library modules with compileSdk 36")
           PY
       - name: Add Internet permission
         run: |
