@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
-import 'services/settings_store.dart';
 
 class AiMediaPlayerApp extends StatelessWidget {
   const AiMediaPlayerApp({super.key});
