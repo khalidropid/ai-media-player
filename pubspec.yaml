@@ -1,0 +1,24 @@
+name: ai_media_player
+description: AI-powered media player with transcription and translation.
+publish_to: "none"
+version: 1.0.0+1
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  dio: ^5.8.0+1
+  file_picker: ^9.2.1
+  media_kit: ^1.2.0
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.6
+  shared_preferences: ^2.5.3
+  path: ^1.9.1
+  intl: ^0.20.2
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+flutter:
+  uses-material-design: true
