@@ -80,14 +80,14 @@ jobs:
               opening = opening[:-1] + ' android:launchMode="singleTask">'
 
           view_filter = (
-              '<intent-filter>\\n'
-              '    <action android:name="android.intent.action.VIEW" />\\n'
-              '    <category android:name="android.intent.category.DEFAULT" />\\n'
-              '    <data android:scheme="content" android:mimeType="*/*" />\\n'
+              '<intent-filter>\n'
+              '    <action android:name="android.intent.action.VIEW" />\n'
+              '    <category android:name="android.intent.category.DEFAULT" />\n'
+              '    <data android:scheme="content" android:mimeType="*/*" />\n'
               '</intent-filter>'
           )
           if 'android:scheme="content"' not in body:
-              body += '\\n' + view_filter + '\\n'
+              body += '\n' + view_filter + '\n'
 
           filters = [
               ('SEND', 'text/*'),
