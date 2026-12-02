@@ -6,15 +6,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 import '../models/media_segment.dart';
 import '../providers/app_providers.dart';
 import '../domain/repositories/media_repository.dart';
-import '../services/backend_api.dart';
 import '../services/settings_store.dart';
 import '../services/transcript_cache.dart';
 import '../services/transcript_export.dart';
+import '../services/share_intent_service.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -32,9 +31,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   late final MediaRepository _repository;
   late final Player _player;
   late final VideoController _video;
-  late final BackendApi _api;
   StreamSubscription<Duration>? _positionSubscription;
-  StreamSubscription<List<SharedMediaFile>>? _shareSubscription;
+  StreamSubscription<SharedMediaPayload>? _shareSubscription;
+  final _shareIntent = ShareIntentService();
 
   List<MediaSegment> _segments = [];
   Duration _position = Duration.zero;
@@ -68,15 +67,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _positionSubscription = _player.stream.position.listen((position) {
       if (mounted) setState(() => _position = position);
     });
-    _shareSubscription = ReceiveSharingIntent.instance.getMediaStream().listen(
+    _shareSubscription = _shareIntent.events.listen(
       _handleSharedMedia,
       onError: (Object error) {
-        if (mounted) setState(() => _error = 'تعذر استقبال الملف المشترك: $error');
+        if (mounted) setState(() => _error = 'تعذر استقبال المشاركة: $error');
       },
     );
-    ReceiveSharingIntent.instance.getInitialMedia().then((items) {
-      if (items.isNotEmpty) _handleSharedMedia(items);
-      ReceiveSharingIntent.instance.reset();
+    _shareIntent.initial().then((payload) {
+      if (payload != null) _handleSharedMedia(payload);
     }).catchError((Object error) {
       if (mounted) setState(() => _error = 'تعذر قراءة المشاركة: $error');
     });
@@ -157,9 +155,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
-  Future<void> _handleSharedMedia(List<SharedMediaFile> items) async {
-    if (items.isEmpty || !mounted) return;
-    final raw = items.first.path.trim();
+  Future<void> _handleSharedMedia(SharedMediaPayload payload) async {
+    if (!mounted) return;
+    final raw = payload.path.trim().isNotEmpty
+        ? payload.path.trim()
+        : payload.text.trim();
     if (raw.isEmpty) return;
 
     final uri = Uri.tryParse(raw);
