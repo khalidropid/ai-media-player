@@ -1,15 +1,21 @@
+import 'dart:async';
 import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+
 import '../models/media_segment.dart';
 import '../services/backend_api.dart';
 import '../services/settings_store.dart';
+import '../services/transcript_cache.dart';
+import '../services/transcript_export.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -18,14 +24,30 @@ class _HomeScreenState extends State<HomeScreen> {
   final _url = TextEditingController();
   final _search = TextEditingController();
   final _settings = SettingsStore();
+  final _cache = TranscriptCache();
+
   late final Player _player;
   late final VideoController _video;
   late final BackendApi _api;
+  StreamSubscription<Duration>? _positionSubscription;
+
   List<MediaSegment> _segments = [];
+  Duration _position = Duration.zero;
   bool _busy = false;
+  bool _showOriginal = true;
   bool _showTranslated = true;
   String _title = 'لم يتم اختيار وسائط';
+  String _sourceKey = '';
+  String _targetLanguage = 'Arabic';
   String? _error;
+
+  static const _languages = <String, String>{
+    'Arabic': 'العربية',
+    'English': 'English',
+    'French': 'Français',
+    'Spanish': 'Español',
+    'Turkish': 'Türkçe',
+  };
 
   @override
   void initState() {
@@ -33,10 +55,14 @@ class _HomeScreenState extends State<HomeScreen> {
     _player = Player();
     _video = VideoController(_player);
     _api = BackendApi(_settings);
+    _positionSubscription = _player.stream.position.listen((position) {
+      if (mounted) setState(() => _position = position);
+    });
   }
 
   @override
   void dispose() {
+    _positionSubscription?.cancel();
     _url.dispose();
     _search.dispose();
     _player.dispose();
@@ -44,103 +70,508 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _run(Future<void> Function() task) async {
-    setState(() { _busy = true; _error = null; });
-    try { await task(); } catch (e) { setState(() => _error = e.toString().replaceFirst('Exception: ', '')); }
-    finally { if (mounted) setState(() => _busy = false); }
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await task();
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = _friendlyError(error));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _friendlyError(Object error) {
+    final message = error.toString().replaceFirst('Exception: ', '');
+    if (message.contains('SocketException') ||
+        message.contains('Connection')) {
+      return 'تعذر الاتصال بالخادم. تحقق من الإنترنت ورابط الخادم من الإعدادات.';
+    }
+    if (message.contains('DioException')) {
+      return 'حدث خطأ أثناء الاتصال بالخادم. تحقق من الرابط ومفتاح API ثم أعد المحاولة.';
+    }
+    return message;
   }
 
   Future<void> _resolve() => _run(() async {
-    final data = await _api.resolveUrl(_url.text.trim());
-    final stream = (data['stream_url'] ?? data['audio_stream_url'] ?? '').toString();
-    if (stream.isEmpty) throw Exception('لم يُرجع الخادم رابط بث صالحاً');
-    await _player.open(Media(stream));
-    setState(() => _title = (data['title'] ?? 'وسائط عبر الإنترنت').toString());
-  });
+        final source = _url.text.trim();
+        if (source.isEmpty) throw Exception('أدخل رابط الفيديو أو الصوت أولاً');
+        final data = await _api.resolveUrl(source);
+        final stream =
+            (data['stream_url'] ?? data['audio_stream_url'] ?? '').toString();
+        if (stream.isEmpty) throw Exception('لم يُرجع الخادم رابط بث صالحاً');
+        await _player.open(Media(stream));
+        final title = (data['title'] ?? 'وسائط عبر الإنترنت').toString();
+        final cached = await _cache.load(source);
+        if (!mounted) return;
+        setState(() {
+          _sourceKey = source;
+          _title = title;
+          _segments = cached ?? [];
+        });
+      });
+
+  Future<void> _openLocalMedia() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.media);
+    if (result == null || result.files.single.path == null) return;
+    final file = File(result.files.single.path!);
+    await _run(() async {
+      await _player.open(Media(file.path));
+      final cached = await _cache.load(file.path);
+      if (!mounted) return;
+      setState(() {
+        _sourceKey = file.path;
+        _title = result.files.single.name;
+        _segments = cached ?? [];
+      });
+    });
+  }
 
   Future<void> _transcribeOnline() => _run(() async {
-    final rows = await _api.transcribeUrl(_url.text.trim());
-    setState(() => _segments = rows);
-  });
+        final source = _url.text.trim();
+        if (source.isEmpty) throw Exception('أدخل الرابط أولاً');
+        final rows = await _api.transcribeUrl(source);
+        final title = _title == 'لم يتم اختيار وسائط'
+            ? 'تفريغ من رابط الإنترنت'
+            : _title;
+        await _cache.save(source: source, title: title, segments: rows);
+        if (mounted) {
+          setState(() {
+            _sourceKey = source;
+            _title = title;
+            _segments = rows;
+          });
+        }
+      });
 
   Future<void> _pickAndTranscribe() async {
     final result = await FilePicker.platform.pickFiles(type: FileType.audio);
     if (result == null || result.files.single.path == null) return;
     final file = File(result.files.single.path!);
     await _run(() async {
-      setState(() => _title = result.files.single.name);
+      final title = result.files.single.name;
       final rows = await _api.transcribeFile(file);
-      setState(() => _segments = rows);
+      await _cache.save(source: file.path, title: title, segments: rows);
+      if (mounted) {
+        setState(() {
+          _sourceKey = file.path;
+          _title = title;
+          _segments = rows;
+        });
+      }
     });
   }
 
   Future<void> _translate() => _run(() async {
-    if (_segments.isEmpty) throw Exception('قم بتفريغ الصوت أولاً');
-    final translated = <MediaSegment>[];
-    for (var i = 0; i < _segments.length; i += 30) {
-      final chunk = _segments.skip(i).take(30).toList();
-      translated.addAll(await _api.translate(chunk, 'Arabic'));
-    }
-    setState(() => _segments = translated);
-  });
+        if (_segments.isEmpty) throw Exception('قم بتفريغ الصوت أولاً');
+        final translated = <MediaSegment>[];
+        for (var i = 0; i < _segments.length; i += 30) {
+          final chunk = _segments.skip(i).take(30).toList();
+          translated.addAll(await _api.translate(chunk, _targetLanguage));
+        }
+        if (!mounted) return;
+        setState(() => _segments = translated);
+        await _saveCurrentTranscript();
+      });
+
+  Future<void> _saveCurrentTranscript() async {
+    if (_sourceKey.isEmpty || _segments.isEmpty) return;
+    await _cache.save(
+      source: _sourceKey,
+      title: _title,
+      segments: _segments,
+    );
+  }
 
   Future<void> _export(String format) => _run(() async {
-    final text = await _api.export(_segments, format);
-    if (!mounted) return;
-    await showDialog<void>(context: context, builder: (_) => AlertDialog(
-      title: Text('تصدير $format'),
-      content: SizedBox(width: 500, child: SingleChildScrollView(child: SelectableText(text))),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إغلاق'))],
-    ));
-  });
+        if (_segments.isEmpty) throw Exception('لا يوجد نص لتصديره');
+        final text = await _api.export(_segments, format);
+        await TranscriptExport.share(
+          content: text,
+          format: format,
+          title: _title,
+        );
+      });
 
-  @override
-  Widget build(BuildContext context) {
-    final filtered = _segments.where((s) => ('${s.original} ${s.translated}').toLowerCase().contains(_search.text.toLowerCase())).toList();
-    return Scaffold(
-      appBar: AppBar(title: const Text('AI Media Player'), actions: [
-        IconButton(tooltip: 'الإعدادات', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SettingsScreen(store: _settings))), icon: const Icon(Icons.settings)),
-      ]),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text(_title, style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 10),
-        AspectRatio(aspectRatio: 16 / 9, child: ClipRRect(borderRadius: BorderRadius.circular(16), child: Video(controller: _video, controls: MaterialVideoControls))),
-        const SizedBox(height: 12),
-        TextField(controller: _url, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'رابط الفيديو أو الصوت', hintText: 'https://...', border: OutlineInputBorder())),
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          FilledButton.icon(onPressed: _busy ? null : _resolve, icon: const Icon(Icons.link), label: const Text('فتح الرابط')),
-          OutlinedButton.icon(onPressed: _busy ? null : _transcribeOnline, icon: const Icon(Icons.closed_caption), label: const Text('تفريغ الرابط')),
-          OutlinedButton.icon(onPressed: _busy ? null : _pickAndTranscribe, icon: const Icon(Icons.audio_file), label: const Text('ملف محلي')),
-        ]),
-        if (_busy) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
-        if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_error!, style: const TextStyle(color: Colors.redAccent))),
-        const Divider(height: 28),
-        Row(children: [
-          Expanded(child: Text('النص والتفريغ (${_segments.length})', style: Theme.of(context).textTheme.titleMedium)),
-          IconButton(onPressed: _segments.isEmpty ? null : _translate, tooltip: 'ترجمة إلى العربية', icon: const Icon(Icons.translate)),
-          PopupMenuButton<String>(enabled: _segments.isNotEmpty, onSelected: _export, itemBuilder: (_) => const [
-            PopupMenuItem(value: 'srt', child: Text('تصدير SRT')),
-            PopupMenuItem(value: 'vtt', child: Text('تصدير VTT')),
-            PopupMenuItem(value: 'txt', child: Text('تصدير TXT')),
-          ]),
-        ]),
-        if (_segments.isNotEmpty) ...[
-          TextField(controller: _search, onChanged: (_) => setState(() {}), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث في النص...')),
-          SwitchListTile(value: _showTranslated, onChanged: (v) => setState(() => _showTranslated = v), title: const Text('إظهار الترجمة')),
-          ...filtered.map((s) => Card(child: ListTile(
-            onTap: () => _player.seek(Duration(milliseconds: (s.start * 1000).round())),
-            leading: Text(_time(s.start)),
-            title: Text(s.original),
-            subtitle: _showTranslated && s.translated.isNotEmpty ? Text(s.translated, style: const TextStyle(color: Colors.lightBlueAccent)) : null,
-          ))),
-        ],
-      ]),
+  Future<void> _showHistory() async {
+    final entries = await _cache.all();
+    if (!mounted) return;
+    if (entries.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لا توجد تفريغات محفوظة حتى الآن')),
+      );
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * .65,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'التفريغات المحفوظة',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        await _cache.clear();
+                        if (sheetContext.mounted) Navigator.pop(sheetContext);
+                        if (mounted) setState(() => _segments = []);
+                      },
+                      child: const Text('مسح الكل'),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: entries.length,
+                  itemBuilder: (_, index) {
+                    final entry = entries[index];
+                    return ListTile(
+                      leading: const Icon(Icons.history),
+                      title: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                        '${entry.segments.length} مقطع • ${entry.savedAt.toLocal()}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () {
+                        setState(() {
+                          _sourceKey = entry.source;
+                          _title = entry.title;
+                          _segments = entry.segments;
+                          _error = null;
+                        });
+                        Navigator.pop(sheetContext);
+                      },
+                      trailing: IconButton(
+                        tooltip: 'حذف',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          await _cache.delete(entry.source);
+                          if (sheetContext.mounted) Navigator.pop(sheetContext);
+                          await _showHistory();
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  MediaSegment? get _activeSegment {
+    final seconds = _position.inMilliseconds / 1000;
+    for (final segment in _segments) {
+      if (seconds >= segment.start && seconds <= segment.end) return segment;
+    }
+    return null;
+  }
+
+  Future<void> _seekTo(MediaSegment segment) async {
+    await _player.seek(
+      Duration(milliseconds: (segment.start * 1000).round()),
     );
   }
 
   String _time(double seconds) {
     final d = Duration(milliseconds: (seconds * 1000).round());
     String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(d.inMinutes.remainder(60))}:${two(d.inSeconds.remainder(60))}';
+    if (d.inHours > 0) {
+      return '${two(d.inHours)}:${two(d.inMinutes.remainder(60))}:${two(d.inSeconds.remainder(60))}';
+    }
+    return '${two(d.inMinutes)}:${two(d.inSeconds.remainder(60))}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _search.text.trim().toLowerCase();
+    final filtered = _segments
+        .where((segment) =>
+            '${segment.original} ${segment.translated}'.toLowerCase().contains(query))
+        .toList();
+    final active = _activeSegment;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('AI Media Player'),
+        actions: [
+          IconButton(
+            tooltip: 'التفريغات المحفوظة',
+            onPressed: _showHistory,
+            icon: const Icon(Icons.history),
+          ),
+          IconButton(
+            tooltip: 'الإعدادات',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => SettingsScreen(store: _settings),
+              ),
+            ),
+            icon: const Icon(Icons.settings),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            _title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 10),
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Video(
+                    controller: _video,
+                    controls: MaterialVideoControls,
+                  ),
+                  if (active != null &&
+                      (_showOriginal || _showTranslated))
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 54,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: .78),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_showOriginal)
+                                  Text(
+                                    active.original,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                if (_showTranslated &&
+                                    active.translated.isNotEmpty) ...[
+                                  if (_showOriginal) const SizedBox(height: 5),
+                                  Text(
+                                    active.translated,
+                                    textAlign: TextAlign.center,
+                                    textDirection: TextDirection.rtl,
+                                    style: const TextStyle(
+                                      color: Color(0xFFB8D9FF),
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _url,
+            keyboardType: TextInputType.url,
+            textDirection: TextDirection.ltr,
+            decoration: const InputDecoration(
+              labelText: 'رابط الفيديو أو الصوت',
+              hintText: 'https://...',
+              border: OutlineInputBorder(),
+              prefixIcon: Icon(Icons.link),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: _busy ? null : _resolve,
+                icon: const Icon(Icons.play_circle_outline),
+                label: const Text('فتح الرابط'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _openLocalMedia,
+                icon: const Icon(Icons.video_library_outlined),
+                label: const Text('فتح ملف'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _transcribeOnline,
+                icon: const Icon(Icons.closed_caption),
+                label: const Text('تفريغ الرابط'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _pickAndTranscribe,
+                icon: const Icon(Icons.audio_file),
+                label: const Text('تفريغ ملف صوتي'),
+              ),
+            ],
+          ),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                _error!,
+                style: const TextStyle(color: Colors.redAccent),
+              ),
+            ),
+          const Divider(height: 28),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'النص والتفريغ (${_segments.length})',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              IconButton(
+                onPressed: _segments.isEmpty || _busy ? null : _translate,
+                tooltip: 'ترجمة النص',
+                icon: const Icon(Icons.translate),
+              ),
+              PopupMenuButton<String>(
+                enabled: _segments.isNotEmpty && !_busy,
+                tooltip: 'تصدير ومشاركة',
+                onSelected: _export,
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'srt', child: Text('مشاركة SRT')),
+                  PopupMenuItem(value: 'vtt', child: Text('مشاركة VTT')),
+                  PopupMenuItem(value: 'txt', child: Text('مشاركة TXT')),
+                ],
+              ),
+            ],
+          ),
+          if (_segments.isNotEmpty) ...[
+            DropdownButtonFormField<String>(
+              value: _targetLanguage,
+              decoration: const InputDecoration(
+                labelText: 'لغة الترجمة',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: _languages.entries
+                  .map(
+                    (entry) => DropdownMenuItem(
+                      value: entry.key,
+                      child: Text(entry.value),
+                    ),
+                  )
+                  .toList(),
+              onChanged: _busy
+                  ? null
+                  : (value) {
+                      if (value != null) {
+                        setState(() => _targetLanguage = value);
+                      }
+                    },
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                FilterChip(
+                  selected: _showOriginal,
+                  label: const Text('النص الأصلي'),
+                  onSelected: (value) =>
+                      setState(() => _showOriginal = value),
+                ),
+                FilterChip(
+                  selected: _showTranslated,
+                  label: const Text('الترجمة'),
+                  onSelected: (value) =>
+                      setState(() => _showTranslated = value),
+                ),
+              ],
+            ),
+            TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'ابحث في النص الأصلي أو الترجمة...',
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (filtered.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(child: Text('لا توجد نتائج مطابقة')),
+              ),
+            ...filtered.map((segment) {
+              final isActive = active?.id == segment.id;
+              return Card(
+                color: isActive
+                    ? Theme.of(context).colorScheme.primaryContainer
+                    : null,
+                child: ListTile(
+                  onTap: () => _seekTo(segment),
+                  leading: Text(_time(segment.start)),
+                  title: _showOriginal ? Text(segment.original) : null,
+                  subtitle: _showTranslated && segment.translated.isNotEmpty
+                      ? Text(
+                          segment.translated,
+                          textDirection: TextDirection.rtl,
+                        )
+                      : null,
+                  trailing: isActive
+                      ? const Icon(Icons.volume_up, size: 18)
+                      : const Icon(Icons.play_arrow, size: 18),
+                ),
+              );
+            }),
+          ] else
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Text(
+                'افتح ملفاً أو رابطاً، ثم ابدأ التفريغ لإنشاء نص متزامن مع الوسائط.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
