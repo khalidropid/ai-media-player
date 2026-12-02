@@ -1,0 +1,22 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/repositories/backend_media_repository.dart';
+import '../domain/repositories/media_repository.dart';
+import '../services/backend_api.dart';
+import '../services/settings_store.dart';
+import '../services/transcript_cache.dart';
+
+final settingsStoreProvider = Provider<SettingsStore>((ref) {
+  return SettingsStore();
+});
+
+final transcriptCacheProvider = Provider<TranscriptCache>((ref) {
+  final cache = TranscriptCache();
+  ref.onDispose(cache.close);
+  return cache;
+});
+
+final mediaRepositoryProvider = Provider<MediaRepository>((ref) {
+  final api = BackendApi(ref.watch(settingsStoreProvider));
+  return BackendMediaRepository(api);
+});
