@@ -57,31 +57,39 @@ jobs:
           from pathlib import Path
           import re
 
-          roots = [Path.home() / ".pub-cache/hosted/pub.dev", Path("android/.symlinks/plugins")]
-          changed = []
-          for root in roots:
-              if not root.exists():
-                  continue
-              for pattern in ("*/android/build.gradle", "*/android/build.gradle.kts"):
-                  for path in root.glob(pattern):
-                      content = path.read_text()
-                      updated = re.sub(
-                          r"(compileSdkVersion\s+|compileSdk\s*=\s*)flutter\.compileSdkVersion\b",
-                          lambda match: match.group(1) + "36",
-                          content,
-                      )
-                      updated = re.sub(
-                          r"(compileSdkVersion\s+|compileSdk\s*=\s*)34\b",
-                          lambda match: match.group(1) + "36",
-                          updated,
-                      )
-                      if updated != content:
-                          path.write_text(updated)
-                          changed.append(str(path))
-          if not changed:
-              raise SystemExit("No Android plugin compileSdk settings needed patching; inspect plugin Gradle files")
-          print("Patched Android plugin compileSdk to 36:")
-          print("\\n".join(changed))
+          pub_root = Path.home() / ".pub-cache/hosted/pub.dev"
+          matches = list(pub_root.glob("file_picker-*/android/build.gradle")) + list(pub_root.glob("file_picker-*/android/build.gradle.kts"))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one file_picker Gradle file, found: {matches}")
+
+          plugin_gradle = matches[0]
+          content = plugin_gradle.read_text()
+          print(f"Inspecting {plugin_gradle}")
+          sdk_lines = [line for line in content.splitlines() if re.search(r"compileSdk(?:Version)?", line)]
+          print("Original compileSdk declarations:")
+          print("\\n".join(sdk_lines) if sdk_lines else "<none>")
+
+          # Patch the compileSdk declaration regardless of whether the plugin uses
+          # Flutter's default, an explicit API number, or a Kotlin/Groovy assignment.
+          pattern = re.compile(
+              r"(?m)^(\\s*compileSdk(?:Version)?\\s*(?:=\\s*)?)"
+              r"(?:flutter\\.compileSdkVersion|\\d+)"
+              r"(\\s*(?://.*)?$)"
+          )
+          updated, count = pattern.subn(r"\\g<1>36\\g<2>", content)
+          if count == 0:
+              raise SystemExit(
+                  "Could not safely identify file_picker compileSdk declaration. "
+                  "Inspect the printed Gradle file before changing anything."
+              )
+          plugin_gradle.write_text(updated)
+
+          verified = plugin_gradle.read_text()
+          verified_lines = [line for line in verified.splitlines() if re.search(r"compileSdk(?:Version)?", line)]
+          print("Verified file_picker compileSdk declarations:")
+          print("\\n".join(verified_lines))
+          if not any(re.search(r"compileSdk(?:Version)?\\s*(?:=\\s*)?36\\b", line) for line in verified_lines):
+              raise SystemExit("file_picker compileSdk 36 verification failed")
           PY
       - name: Analyze
         run: flutter analyze
