@@ -27,6 +27,10 @@ jobs:
           cache: true
       - name: Generate Android platform files
         run: flutter create --platforms=android --org com.khalidropid --project-name ai_media_player .
+      - name: Install lightweight native share receiver
+        run: |
+          mkdir -p android/app/src/main/kotlin/com/khalidropid/ai_media_player
+          cp android-src/MainActivity.kt android/app/src/main/kotlin/com/khalidropid/ai_media_player/MainActivity.kt
       - name: Set Android app compile SDK
         run: |
           python3 - <<'PY'
