@@ -66,6 +66,14 @@ class TranscriptCache {
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    await (await _db).execute('''
+      DELETE FROM transcripts
+      WHERE source NOT IN (
+        SELECT source FROM transcripts
+        ORDER BY saved_at DESC
+        LIMIT 20
+      )
+    ''');
   }
 
   Future<List<MediaSegment>?> load(String source) async {
