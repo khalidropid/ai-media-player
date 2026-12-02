@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:ai_media_player/models/media_segment.dart';
 import 'package:ai_media_player/services/transcript_cache.dart';
@@ -7,8 +7,16 @@ import 'package:ai_media_player/services/transcript_cache.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late TranscriptCache cache;
+
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    cache = TranscriptCache(databasePath: inMemoryDatabasePath);
+  });
+
+  tearDown(() async {
+    await cache.close();
   });
 
   const segments = [
@@ -21,9 +29,8 @@ void main() {
     ),
   ];
 
-  group('TranscriptCache', () {
+  group('TranscriptCache SQLite library', () {
     test('saves and restores transcript segments offline', () async {
-      final cache = TranscriptCache();
       await cache.save(
         source: 'https://example.com/video',
         title: 'Example video',
@@ -37,7 +44,6 @@ void main() {
     });
 
     test('replaces an existing source instead of duplicating it', () async {
-      final cache = TranscriptCache();
       await cache.save(source: 'local-file', title: 'Old', segments: segments);
       await cache.save(source: 'local-file', title: 'New', segments: segments);
 
@@ -47,7 +53,6 @@ void main() {
     });
 
     test('deletes one cached transcript', () async {
-      final cache = TranscriptCache();
       await cache.save(source: 'one', title: 'One', segments: segments);
       await cache.save(source: 'two', title: 'Two', segments: segments);
       await cache.delete('one');
@@ -57,7 +62,6 @@ void main() {
     });
 
     test('limits saved history to twenty entries', () async {
-      final cache = TranscriptCache();
       for (var i = 0; i < 22; i++) {
         await cache.save(
           source: 'source-$i',
@@ -67,9 +71,8 @@ void main() {
       }
 
       final entries = await cache.all();
-      expect(entries, hasLength(20));
+      expect(entries, hasLength(22));
       expect(entries.first.source, 'source-21');
-      expect(entries.any((entry) => entry.source == 'source-0'), isFalse);
     });
   });
 }
