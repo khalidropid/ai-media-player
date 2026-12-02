@@ -5,31 +5,36 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 import '../models/media_segment.dart';
+import '../providers/app_providers.dart';
+import '../domain/repositories/media_repository.dart';
 import '../services/backend_api.dart';
 import '../services/settings_store.dart';
 import '../services/transcript_cache.dart';
 import '../services/transcript_export.dart';
 import 'settings_screen.dart';
 
-class HomeScreen extends StatefulWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _url = TextEditingController();
   final _search = TextEditingController();
-  final _settings = SettingsStore();
-  final _cache = TranscriptCache();
-
+  late final SettingsStore _settings;
+  late final TranscriptCache _cache;
+  late final MediaRepository _repository;
   late final Player _player;
   late final VideoController _video;
   late final BackendApi _api;
   StreamSubscription<Duration>? _positionSubscription;
+  StreamSubscription<List<SharedMediaFile>>? _shareSubscription;
 
   List<MediaSegment> _segments = [];
   Duration _position = Duration.zero;
@@ -39,6 +44,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String _title = 'لم يتم اختيار وسائط';
   String _sourceKey = '';
   String _targetLanguage = 'Arabic';
+  String _streamUrl = '';
+  bool _downloading = false;
+  double? _downloadProgress;
   String? _error;
 
   static const _languages = <String, String>{
@@ -52,17 +60,32 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _settings = ref.read(settingsStoreProvider);
+    _cache = ref.read(transcriptCacheProvider);
+    _repository = ref.read(mediaRepositoryProvider);
     _player = Player();
     _video = VideoController(_player);
-    _api = BackendApi(_settings);
     _positionSubscription = _player.stream.position.listen((position) {
       if (mounted) setState(() => _position = position);
+    });
+    _shareSubscription = ReceiveSharingIntent.instance.getMediaStream().listen(
+      _handleSharedMedia,
+      onError: (Object error) {
+        if (mounted) setState(() => _error = 'تعذر استقبال الملف المشترك: $error');
+      },
+    );
+    ReceiveSharingIntent.instance.getInitialMedia().then((items) {
+      if (items.isNotEmpty) _handleSharedMedia(items);
+      ReceiveSharingIntent.instance.reset();
+    }).catchError((Object error) {
+      if (mounted) setState(() => _error = 'تعذر قراءة المشاركة: $error');
     });
   }
 
   @override
   void dispose() {
     _positionSubscription?.cancel();
+    _shareSubscription?.cancel();
     _url.dispose();
     _search.dispose();
     _player.dispose();
@@ -101,11 +124,12 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _resolve() => _run(() async {
         final source = _url.text.trim();
         if (source.isEmpty) throw Exception('أدخل رابط الفيديو أو الصوت أولاً');
-        final data = await _api.resolveUrl(source);
+        final data = await _repository.resolveUrl(source);
         final stream =
             (data['stream_url'] ?? data['audio_stream_url'] ?? '').toString();
         if (stream.isEmpty) throw Exception('لم يُرجع الخادم رابط بث صالحاً');
         await _player.open(Media(stream));
+        _streamUrl = stream;
         final title = (data['title'] ?? 'وسائط عبر الإنترنت').toString();
         final cached = await _cache.load(source);
         if (!mounted) return;
@@ -125,6 +149,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final cached = await _cache.load(file.path);
       if (!mounted) return;
       setState(() {
+        _streamUrl = '';
         _sourceKey = file.path;
         _title = result.files.single.name;
         _segments = cached ?? [];
@@ -132,10 +157,139 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  Future<void> _handleSharedMedia(List<SharedMediaFile> items) async {
+    if (items.isEmpty || !mounted) return;
+    final raw = items.first.path.trim();
+    if (raw.isEmpty) return;
+
+    final uri = Uri.tryParse(raw);
+    if (uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty) {
+      _url.text = raw;
+      await _resolve();
+      return;
+    }
+
+    final localPath = raw.startsWith('file://')
+        ? (Uri.tryParse(raw)?.toFilePath() ?? raw)
+        : raw;
+    if (await File(localPath).exists()) {
+      await _run(() async {
+        await _player.open(Media(localPath));
+        final cached = await _cache.load(localPath);
+        if (!mounted) return;
+        setState(() {
+          _streamUrl = '';
+          _sourceKey = localPath;
+          _title = localPath.split(Platform.pathSeparator).last;
+          _segments = cached ?? [];
+        });
+      });
+      return;
+    }
+
+    final match = RegExp(r'https?://[^\s]+').firstMatch(raw);
+    if (match != null) {
+      _url.text = match.group(0)!;
+      await _resolve();
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('المشاركة المستلمة ليست رابطاً أو ملف وسائط مدعوماً')),
+      );
+    }
+  }
+
+  Future<void> _downloadCurrentMedia() => _run(() async {
+        if (_streamUrl.isEmpty || _sourceKey.isEmpty) {
+          throw Exception('افتح رابط وسائط أولاً قبل حفظه دون إنترنت');
+        }
+        setState(() {
+          _downloading = true;
+          _downloadProgress = 0;
+        });
+        try {
+          final item = await _cache.downloadMedia(
+            source: _sourceKey,
+            title: _title,
+            url: _streamUrl,
+            onProgress: (received, total) {
+              if (mounted && total > 0) {
+                setState(() => _downloadProgress = received / total);
+              }
+            },
+          );
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('تم حفظ الوسائط دون إنترنت (${(item.sizeBytes / 1048576).toStringAsFixed(1)} MB)')),
+            );
+          }
+        } finally {
+          if (mounted) {
+            setState(() {
+              _downloading = false;
+              _downloadProgress = null;
+            });
+          }
+        }
+      });
+
+  Future<void> _showOfflineMedia() async {
+    final entries = await _cache.offlineMedia();
+    if (!mounted) return;
+    if (entries.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لا توجد وسائط محفوظة دون إنترنت')),
+      );
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * .65,
+          child: ListView(
+            children: [
+              const ListTile(title: Text('الوسائط المحفوظة دون إنترنت')),
+              ...entries.map((item) => ListTile(
+                    leading: const Icon(Icons.offline_pin),
+                    title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text('${(item.sizeBytes / 1048576).toStringAsFixed(1)} MB'),
+                    onTap: () async {
+                      await _player.open(Media(item.localPath));
+                      final cached = await _cache.load(item.source);
+                      if (mounted) {
+                        setState(() {
+                          _sourceKey = item.source;
+                          _title = item.title;
+                          _streamUrl = '';
+                          _segments = cached ?? [];
+                        });
+                      }
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                    },
+                    trailing: IconButton(
+                      tooltip: 'حذف الملف المحفوظ',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        await _cache.deleteOfflineMedia(item.source);
+                        if (sheetContext.mounted) Navigator.pop(sheetContext);
+                        await _showOfflineMedia();
+                      },
+                    ),
+                  )),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _transcribeOnline() => _run(() async {
         final source = _url.text.trim();
         if (source.isEmpty) throw Exception('أدخل الرابط أولاً');
-        final rows = await _api.transcribeUrl(source);
+        final rows = await _repository.transcribeUrl(source);
         final title = _title == 'لم يتم اختيار وسائط'
             ? 'تفريغ من رابط الإنترنت'
             : _title;
@@ -155,7 +309,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final file = File(result.files.single.path!);
     await _run(() async {
       final title = result.files.single.name;
-      final rows = await _api.transcribeFile(file);
+      final rows = await _repository.transcribeFile(file);
       await _cache.save(source: file.path, title: title, segments: rows);
       if (mounted) {
         setState(() {
@@ -172,7 +326,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final translated = <MediaSegment>[];
         for (var i = 0; i < _segments.length; i += 30) {
           final chunk = _segments.skip(i).take(30).toList();
-          translated.addAll(await _api.translate(chunk, _targetLanguage));
+          translated.addAll(await _repository.translate(chunk, _targetLanguage));
         }
         if (!mounted) return;
         setState(() => _segments = translated);
@@ -190,7 +344,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _export(String format) => _run(() async {
         if (_segments.isEmpty) throw Exception('لا يوجد نص لتصديره');
-        final text = await _api.export(_segments, format);
+        final text = await _repository.export(_segments, format);
         await TranscriptExport.share(
           content: text,
           format: format,
@@ -314,6 +468,11 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('AI Media Player'),
         actions: [
+          IconButton(
+            tooltip: 'الوسائط المحفوظة دون إنترنت',
+            onPressed: _showOfflineMedia,
+            icon: const Icon(Icons.offline_pin),
+          ),
           IconButton(
             tooltip: 'التفريغات المحفوظة',
             onPressed: _showHistory,
@@ -445,6 +604,18 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
+          if (_streamUrl.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _busy || _downloading ? null : _downloadCurrentMedia,
+              icon: const Icon(Icons.download_for_offline_outlined),
+              label: Text(_downloading
+                  ? 'جارٍ الحفظ دون إنترنت'
+                  : 'حفظ الوسائط دون إنترنت'),
+            ),
+            if (_downloadProgress != null)
+              LinearProgressIndicator(value: _downloadProgress),
+          ],
           if (_busy)
             const Padding(
               padding: EdgeInsets.all(16),
