@@ -27,52 +27,62 @@ jobs:
           cache: true
       - name: Generate Android platform files
         run: flutter create --platforms=android --org com.khalidropid --project-name ai_media_player .
-      - name: Set Android compile SDK for all Android modules
+      - name: Set Android app compile SDK
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
-          app_kts = Path("android/app/build.gradle.kts")
-          app_groovy = Path("android/app/build.gradle")
-          if app_kts.exists():
-              content = app_kts.read_text()
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          for path in candidates:
+              if not path.exists():
+                  continue
+              content = path.read_text()
               updated = content.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
-              if updated == content:
-                  raise SystemExit("Could not locate app compileSdk in build.gradle.kts")
-              app_kts.write_text(updated)
-          elif app_groovy.exists():
-              content = app_groovy.read_text()
-              updated = content.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36")
-              if updated == content:
-                  raise SystemExit("Could not locate app compileSdk in build.gradle")
-              app_groovy.write_text(updated)
+              updated = updated.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36")
+              if updated != content:
+                  path.write_text(updated)
+                  print(f"Set application compileSdk to 36 in {path}")
+                  break
           else:
-              raise SystemExit("Android app Gradle file not found")
-
-          root = Path("android/build.gradle.kts")
-          if not root.exists():
-              raise SystemExit("Expected generated android/build.gradle.kts")
-          content = root.read_text()
-          marker = "Configure Android library modules to compile against SDK 36."
-          if marker not in content:
-              block = """
-          // Configure Android library modules to compile against SDK 36.
-          subprojects {
-              plugins.withId("com.android.library") {
-                  extensions.configure<com.android.build.api.dsl.LibraryExtension> {
-                      compileSdk = 36
-                  }
-              }
-          }
-          """
-              root.write_text(content.rstrip() + chr(10) + chr(10) + block.strip() + chr(10))
-          print("Configured app and Android library modules with compileSdk 36")
+              raise SystemExit("Could not update application compileSdk")
           PY
       - name: Add Internet permission
         run: |
           sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
       - name: Install packages
         run: flutter pub get
+      - name: Set Android plugin compile SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          roots = [Path.home() / ".pub-cache/hosted/pub.dev", Path("android/.symlinks/plugins")]
+          changed = []
+          for root in roots:
+              if not root.exists():
+                  continue
+              for pattern in ("*/android/build.gradle", "*/android/build.gradle.kts"):
+                  for path in root.glob(pattern):
+                      content = path.read_text()
+                      updated = re.sub(
+                          r"(compileSdkVersion\\s+|compileSdk\\s*=\\s*)flutter\\.compileSdkVersion\\b",
+                          lambda match: match.group(1) + "36",
+                          content,
+                      )
+                      updated = re.sub(
+                          r"(compileSdkVersion\\s+|compileSdk\\s*=\\s*)34\\b",
+                          lambda match: match.group(1) + "36",
+                          updated,
+                      )
+                      if updated != content:
+                          path.write_text(updated)
+                          changed.append(str(path))
+          if not changed:
+              raise SystemExit("No Android plugin compileSdk settings needed patching; inspect plugin Gradle files")
+          print("Patched Android plugin compileSdk to 36:")
+          print("\\n".join(changed))
+          PY
       - name: Analyze
         run: flutter analyze
       - name: Build debug APK
