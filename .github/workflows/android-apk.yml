@@ -74,8 +74,20 @@ jobs:
               raise SystemExit("Could not find generated MainActivity declaration")
 
           opening, body, closing = activity.groups()
-          if 'android:launchMode=' not in opening:
+          if 'android:launchMode=' in opening:
+              opening = re.sub(r'android:launchMode="[^"]+"', 'android:launchMode="singleTask"', opening)
+          else:
               opening = opening[:-1] + ' android:launchMode="singleTask">'
+
+          view_filter = (
+              '<intent-filter>\\n'
+              '    <action android:name="android.intent.action.VIEW" />\\n'
+              '    <category android:name="android.intent.category.DEFAULT" />\\n'
+              '    <data android:scheme="content" android:mimeType="*/*" />\\n'
+              '</intent-filter>'
+          )
+          if 'android:scheme="content"' not in body:
+              body += '\\n' + view_filter + '\\n'
 
           filters = [
               ('SEND', 'text/*'),
