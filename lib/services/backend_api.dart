@@ -1,84 +1,205 @@
 import 'dart:io';
+
 import 'package:dio/dio.dart';
+
 import '../models/media_segment.dart';
 import 'settings_store.dart';
 
 class BackendApi {
   BackendApi(this.settings);
+
   final SettingsStore settings;
 
   Future<Dio> _client() async {
     final base = await settings.baseUrl();
     final key = await settings.apiKey();
-    return Dio(BaseOptions(
-      baseUrl: base,
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(minutes: 5),
-      sendTimeout: const Duration(minutes: 5),
-      headers: {if (key.isNotEmpty) 'X-API-Key': key},
-    ));
+    final uri = Uri.tryParse(base);
+    if (uri == null ||
+        !uri.hasAuthority ||
+        (uri.scheme != 'https' && uri.scheme != 'http')) {
+      throw Exception('رابط الخادم غير صحيح. استخدم رابطاً يبدأ بـ https://');
+    }
+    return Dio(
+      BaseOptions(
+        baseUrl: base,
+        connectTimeout: const Duration(seconds: 25),
+        receiveTimeout: const Duration(minutes: 8),
+        sendTimeout: const Duration(minutes: 8),
+        headers: {
+          'Accept': 'application/json',
+          if (key.isNotEmpty) 'X-API-Key': key,
+        },
+      ),
+    );
   }
 
   dynamic _payload(dynamic data) {
-    if (data is Map && data['data'] is Map) return data['data'];
-    return data;
+    var value = data;
+    for (var i = 0; i < 2; i++) {
+      if (value is Map && value['data'] != null) {
+        value = value['data'];
+      } else {
+        break;
+      }
+    }
+    return value;
+  }
+
+  String _serverError(Object error) {
+    if (error is DioException) {
+      final data = error.response?.data;
+      if (data is Map) {
+        final message = data['detail'] ?? data['message'] ?? data['error'];
+        if (message != null) return message.toString();
+      }
+      if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.receiveTimeout) {
+        return 'انتهت مهلة الاتصال بالخادم';
+      }
+      if (error.response?.statusCode == 401 ||
+          error.response?.statusCode == 403) {
+        return 'رفض الخادم الطلب. تحقق من مفتاح API';
+      }
+      if (error.response?.statusCode == 413) {
+        return 'حجم الملف أكبر من الحد المسموح به';
+      }
+      return 'فشل الاتصال بالخادم (${error.response?.statusCode ?? 'شبكة'})';
+    }
+    return error.toString();
   }
 
   Future<bool> health() async {
-    final d = await _client();
-    final r = await d.get('/health');
-    return r.statusCode == 200;
+    try {
+      final client = await _client();
+      final response = await client.get('/health');
+      return response.statusCode == 200;
+    } catch (error) {
+      throw Exception(_serverError(error));
+    }
   }
 
   Future<Map<String, dynamic>> resolveUrl(String url) async {
-    final d = await _client();
-    final r = await d.post('/api/v1/resolve-url', data: {'url': url});
-    final p = _payload(r.data);
-    if (p is! Map) throw Exception('استجابة غير متوقعة من الخادم');
-    return Map<String, dynamic>.from(p);
+    try {
+      final client = await _client();
+      final response =
+          await client.post('/api/v1/resolve-url', data: {'url': url});
+      final payload = _payload(response.data);
+      if (payload is! Map) {
+        throw Exception('استجابة غير متوقعة من الخادم');
+      }
+      return Map<String, dynamic>.from(payload);
+    } catch (error) {
+      throw Exception(_serverError(error));
+    }
   }
 
   Future<List<MediaSegment>> transcribeUrl(String url) async {
-    final d = await _client();
-    final r = await d.post('/api/v1/transcribe', data: {'url': url});
-    return _segments(r.data);
+    try {
+      final client = await _client();
+      final response =
+          await client.post('/api/v1/transcribe', data: {'url': url});
+      return _segments(response.data);
+    } catch (error) {
+      throw Exception(_serverError(error));
+    }
   }
 
   Future<List<MediaSegment>> transcribeFile(File file) async {
-    final d = await _client();
-    final form = FormData.fromMap({'file': await MultipartFile.fromFile(file.path, filename: file.uri.pathSegments.last)});
-    final r = await d.post('/api/v1/transcribe', data: form);
-    return _segments(r.data);
+    try {
+      final client = await _client();
+      final form = FormData.fromMap({
+        'file': await MultipartFile.fromFile(
+          file.path,
+          filename: file.uri.pathSegments.last,
+        ),
+      });
+      final response = await client.post('/api/v1/transcribe', data: form);
+      return _segments(response.data);
+    } catch (error) {
+      throw Exception(_serverError(error));
+    }
   }
 
   List<MediaSegment> _segments(dynamic raw) {
-    final p = _payload(raw);
-    dynamic rows = p is Map ? (p['segments'] ?? p['transcript'] ?? p['items']) : p;
-    if (rows is! List) throw Exception('لم يعثر التطبيق على segments في استجابة التفريغ');
-    return rows.whereType<Map>().map((e) => MediaSegment.fromJson(Map<String, dynamic>.from(e))).toList();
+    final payload = _payload(raw);
+    dynamic rows = payload is Map
+        ? (payload['segments'] ?? payload['transcript'] ?? payload['items'])
+        : payload;
+    if (rows is! List) {
+      throw Exception('لم يعثر التطبيق على مقاطع التفريغ في استجابة الخادم');
+    }
+    return rows
+        .whereType<Map>()
+        .map((row) =>
+            MediaSegment.fromJson(Map<String, dynamic>.from(row)))
+        .toList();
   }
 
-  Future<List<MediaSegment>> translate(List<MediaSegment> segments, String language) async {
-    final d = await _client();
-    final r = await d.post('/api/v1/translate-chunk', data: {
-      'segments': segments.map((e) => e.toJson()).toList(),
-      'target_lang': language,
-    });
-    final p = _payload(r.data);
-    final rows = p is Map ? (p['segments'] ?? p['translations']) : p;
-    if (rows is! List) throw Exception('صيغة الترجمة غير متوقعة');
-    return rows.whereType<Map>().map((e) => MediaSegment.fromJson(Map<String, dynamic>.from(e))).toList();
+  Future<List<MediaSegment>> translate(
+    List<MediaSegment> segments,
+    String language,
+  ) async {
+    try {
+      final client = await _client();
+      final response = await client.post(
+        '/api/v1/translate-chunk',
+        data: {
+          'segments': segments.map((segment) => segment.toJson()).toList(),
+          'target_lang': language,
+        },
+      );
+      final payload = _payload(response.data);
+      final rows = payload is Map
+          ? (payload['segments'] ?? payload['translations'] ?? payload['items'])
+          : payload;
+      if (rows is! List) throw Exception('صيغة الترجمة غير متوقعة');
+
+      final translatedRows = rows.whereType<Map>().toList();
+      return List<MediaSegment>.generate(segments.length, (index) {
+        final original = segments[index];
+        if (index >= translatedRows.length) return original;
+        final row = Map<String, dynamic>.from(translatedRows[index]);
+        final merged = <String, dynamic>{
+          ...original.toJson(),
+          ...row,
+          'id': row['id'] ?? original.id,
+          'start': row['start'] ?? original.start,
+          'end': row['end'] ?? original.end,
+          'original': row['original'] ?? original.original,
+          'translated': row['translated'] ??
+              row['translation'] ??
+              row['text'] ??
+              original.translated,
+        };
+        return MediaSegment.fromJson(merged);
+      });
+    } catch (error) {
+      throw Exception(_serverError(error));
+    }
   }
 
   Future<String> export(List<MediaSegment> segments, String format) async {
-    final d = await _client();
-    final r = await d.post('/api/v1/export', data: {
-      'segments': segments.map((e) => e.toJson()).toList(),
-      'format': format,
-    });
-    final p = _payload(r.data);
-    if (p is String) return p;
-    if (p is Map) return (p['content'] ?? p['text'] ?? p['output'] ?? '').toString();
-    return r.data.toString();
+    try {
+      final client = await _client();
+      final response = await client.post(
+        '/api/v1/export',
+        data: {
+          'segments': segments.map((segment) => segment.toJson()).toList(),
+          'format': format,
+        },
+      );
+      final payload = _payload(response.data);
+      if (payload is String) return payload;
+      if (payload is Map) {
+        return (payload['content'] ??
+                payload['text'] ??
+                payload['output'] ??
+                '')
+            .toString();
+      }
+      throw Exception('لم يُرجع الخادم محتوى صالحاً للتصدير');
+    } catch (error) {
+      throw Exception(_serverError(error));
+    }
   }
 }
