@@ -71,8 +71,9 @@ void main() {
       }
 
       final entries = await cache.all();
-      expect(entries, hasLength(22));
+      expect(entries, hasLength(20));
       expect(entries.first.source, 'source-21');
+      expect(entries.any((entry) => entry.source == 'source-0'), isFalse);
     });
   });
 }
