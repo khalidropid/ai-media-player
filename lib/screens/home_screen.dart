@@ -486,7 +486,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           if (_segments.isNotEmpty) ...[
             DropdownButtonFormField<String>(
-              value: _targetLanguage,
+              initialValue: _targetLanguage,
               decoration: const InputDecoration(
                 labelText: 'لغة الترجمة',
                 border: OutlineInputBorder(),
