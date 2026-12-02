@@ -57,12 +57,12 @@ jobs:
           if 'android.permission.INTERNET' not in content:
               content = content.replace(
                   '<application',
-                  '<uses-permission android:name="android.permission.INTERNET" />\\n    <application',
+                  '<uses-permission android:name="android.permission.INTERNET" />\n    <application',
                   1,
               )
 
           activity = re.search(
-              r'(<activity\\b(?=[^>]*android:name="\\.MainActivity")[^>]*>)(.*?)(</activity>)',
+              r'(<activity\b(?=[^>]*android:name="\.MainActivity")[^>]*>)(.*?)(</activity>)',
               content,
               flags=re.S,
           )
@@ -88,13 +88,13 @@ jobs:
               if marker in body and f'<data android:mimeType="{mime}" />' in body:
                   continue
               additions.append(
-                  '            <intent-filter>\\n'
-                  f'                {marker}\\n'
-                  '                <category android:name="android.intent.category.DEFAULT" />\\n'
-                  f'                <data android:mimeType="{mime}" />\\n'
+                  '            <intent-filter>\n'
+                  f'                {marker}\n'
+                  '                <category android:name="android.intent.category.DEFAULT" />\n'
+                  f'                <data android:mimeType="{mime}" />\n'
                   '            </intent-filter>'
               )
-          body += ('\\n' + '\\n'.join(additions) + '\\n') if additions else ''
+          body += ('\n' + '\n'.join(additions) + '\n') if additions else ''
           content = content[:activity.start()] + opening + body + closing + content[activity.end():]
           manifest.write_text(content)
           print("Configured Internet permission and Android share intents")
