@@ -46,9 +46,59 @@ jobs:
           else:
               raise SystemExit("Could not update application compileSdk")
           PY
-      - name: Add Internet permission
+      - name: Configure Android permissions and incoming share intents
         run: |
-          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text()
+          if 'android.permission.INTERNET' not in content:
+              content = content.replace(
+                  '<application',
+                  '<uses-permission android:name="android.permission.INTERNET" />\\n    <application',
+                  1,
+              )
+
+          activity = re.search(
+              r'(<activity\\b(?=[^>]*android:name="\\.MainActivity")[^>]*>)(.*?)(</activity>)',
+              content,
+              flags=re.S,
+          )
+          if not activity:
+              raise SystemExit("Could not find generated MainActivity declaration")
+
+          opening, body, closing = activity.groups()
+          if 'android:launchMode=' not in opening:
+              opening = opening[:-1] + ' android:launchMode="singleTask">'
+
+          filters = [
+              ('SEND', 'text/*'),
+              ('SEND', 'video/*'),
+              ('SEND', 'audio/*'),
+              ('SEND', '*/*'),
+              ('SEND_MULTIPLE', 'video/*'),
+              ('SEND_MULTIPLE', 'audio/*'),
+              ('SEND_MULTIPLE', '*/*'),
+          ]
+          additions = []
+          for action, mime in filters:
+              marker = f'<action android:name="android.intent.action.{action}" />'
+              if marker in body and f'<data android:mimeType="{mime}" />' in body:
+                  continue
+              additions.append(
+                  '            <intent-filter>\\n'
+                  f'                {marker}\\n'
+                  '                <category android:name="android.intent.category.DEFAULT" />\\n'
+                  f'                <data android:mimeType="{mime}" />\\n'
+                  '            </intent-filter>'
+              )
+          body += ('\\n' + '\\n'.join(additions) + '\\n') if additions else ''
+          content = content[:activity.start()] + opening + body + closing + content[activity.end():]
+          manifest.write_text(content)
+          print("Configured Internet permission and Android share intents")
+          PY
       - name: Install packages
         run: flutter pub get
       - name: Set Android plugin compile SDK
