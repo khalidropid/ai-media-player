@@ -12,7 +12,9 @@ final settingsStoreProvider = Provider<SettingsStore>((ref) {
 
 final transcriptCacheProvider = Provider<TranscriptCache>((ref) {
   final cache = TranscriptCache();
-  ref.onDispose(cache.close);
+  ref.onDispose(() {
+    cache.close();
+  });
   return cache;
 });
 
