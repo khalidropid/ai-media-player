@@ -303,6 +303,45 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         }
       });
 
+  bool get _isLocalVideo {
+    if (_sourceKey.isEmpty || _streamUrl.isNotEmpty) return false;
+    final extension = _sourceKey.split('.').last.toLowerCase();
+    return const {
+      'mp4',
+      'm4v',
+      'mkv',
+      'mov',
+      'webm',
+      'avi',
+      '3gp',
+      'mpeg',
+      'mpg',
+      'ts',
+    }.contains(extension);
+  }
+
+  Future<void> _transcribeCurrentVideo() async {
+    final path = _sourceKey;
+    if (!_isLocalVideo || !await File(path).exists()) {
+      setState(() => _error = 'افتح ملف فيديو من الجهاز أولاً');
+      return;
+    }
+
+    await _run(() async {
+      final file = File(path);
+      final rows = await _repository.transcribeFile(file);
+      await _cache.save(source: path, title: _title, segments: rows);
+      if (!mounted) return;
+      setState(() {
+        _segments = rows;
+        _sourceKey = path;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('اكتمل تفريغ صوت الفيديو بنجاح')),
+      );
+    });
+  }
+
   Future<void> _pickAndTranscribe() async {
     final result = await FilePicker.platform.pickFiles(type: FileType.audio);
     if (result == null || result.files.single.path == null) return;
@@ -602,6 +641,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 icon: const Icon(Icons.audio_file),
                 label: const Text('تفريغ ملف صوتي'),
               ),
+              if (_isLocalVideo)
+                FilledButton.icon(
+                  onPressed: _busy ? null : _transcribeCurrentVideo,
+                  icon: const Icon(Icons.subtitles_outlined),
+                  label: const Text('تفريغ صوت الفيديو'),
+                ),
             ],
           ),
           if (_streamUrl.isNotEmpty) ...[
