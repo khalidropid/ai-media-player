@@ -69,14 +69,12 @@ jobs:
           print("Original compileSdk declarations:")
           print("\\n".join(sdk_lines) if sdk_lines else "<none>")
 
-          # Supports Groovy (compileSdk 34), Kotlin DSL (compileSdk = 34),
-          # compileSdkVersion 34, and Flutter's compileSdk variable.
           pattern = re.compile(
-              r"(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)"
-              r"(?:flutter\.compileSdkVersion|\d+)"
-              r"(\s*(?://.*)?$)"
+              r"(?m)^(\\s*compileSdk(?:Version)?\\s*(?:=\\s*)?)"
+              r"(?:flutter\\.compileSdkVersion|\\d+)"
+              r"(\\s*(?://.*)?$)"
           )
-          updated, count = pattern.subn(r"\g<1>36\g<2>", content)
+          updated, count = pattern.subn(r"\\g<1>36\\g<2>", content)
           if count != 1:
               raise SystemExit(
                   f"Expected to patch exactly one file_picker compileSdk declaration, found {count}. "
@@ -88,16 +86,16 @@ jobs:
           verified_lines = [line for line in verified.splitlines() if re.search(r"compileSdk(?:Version)?", line)]
           print("Verified file_picker compileSdk declarations:")
           print("\\n".join(verified_lines))
-          if not any(re.search(r"compileSdk(?:Version)?\s*(?:=\s*)?36\b", line) for line in verified_lines):
+          if not any(re.search(r"compileSdk(?:Version)?\\s*(?:=\\s*)?36\\b", line) for line in verified_lines):
               raise SystemExit("file_picker compileSdk 36 verification failed")
           PY
       - name: Analyze
         run: flutter analyze
-      - name: Build debug APK
-        run: flutter build apk --debug
-      - name: Upload APK
+      - name: Build optimized ARM64 release APK
+        run: flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/symbols
+      - name: Upload optimized APK
         uses: actions/upload-artifact@v4
         with:
-          name: ai-media-player-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: ai-media-player-arm64-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
