@@ -91,11 +91,11 @@ jobs:
           PY
       - name: Analyze
         run: flutter analyze
-      - name: Build optimized ARM64 release APK
-        run: flutter build apk --release --target-platform android-arm64
-      - name: Upload optimized APK
+      - name: Build release APKs for all Android ABIs
+        run: flutter build apk --release --split-per-abi
+      - name: Upload architecture-specific APKs
         uses: actions/upload-artifact@v4
         with:
-          name: ai-media-player-arm64-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: ai-media-player-all-architectures-release-apks
+          path: build/app/outputs/flutter-apk/*-release.apk
           if-no-files-found: error
