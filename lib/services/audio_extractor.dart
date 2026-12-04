@@ -14,7 +14,7 @@ class AudioExtractor {
     final directory = await getTemporaryDirectory();
     final output = File(p.join(
       directory.path,
-      'transcription_audio_' + DateTime.now().microsecondsSinceEpoch.toString() + '.ogg',
+      'transcription_audio_${DateTime.now().microsecondsSinceEpoch}.ogg',
     ));
     final session = await FFmpegKit.executeWithArguments([
       '-y', '-i', video.path, '-map', '0:a:0', '-vn', '-ac', '1',
@@ -27,8 +27,7 @@ class AudioExtractor {
       final details = await session.getOutput();
       if (await output.exists()) await output.delete();
       throw Exception(
-        'تعذر استخراج الصوت من الفيديو. تأكد أن الفيديو يحتوي على مسار صوتي. ' +
-        (details ?? ''),
+        'تعذر استخراج الصوت من الفيديو. تأكد أن الفيديو يحتوي على مسار صوتي. ${details ?? ''}',
       );
     }
     return output;
