@@ -363,7 +363,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             _uploadProgress = progress;
             _busyMessage = progress >= 1
                 ? 'تم رفع الصوت، جارٍ تفريغه بواسطة Whisper...'
-                : 'جارٍ رفع الصوت... ' + (progress * 100).round().toString() + '%';
+                : 'جارٍ رفع الصوت... ${(progress * 100).round()}%';
           });
         },
       );
