@@ -104,7 +104,10 @@ class BackendApi {
     }
   }
 
-  Future<List<MediaSegment>> transcribeFile(File file) async {
+  Future<List<MediaSegment>> transcribeFile(
+    File file, {
+    void Function(double progress)? onUploadProgress,
+  }) async {
     try {
       final client = await _client();
       final form = FormData.fromMap({
@@ -113,7 +116,13 @@ class BackendApi {
           filename: file.uri.pathSegments.last,
         ),
       });
-      final response = await client.post('/api/v1/transcribe', data: form);
+      final response = await client.post(
+        '/api/v1/transcribe',
+        data: form,
+        onSendProgress: (sent, total) {
+          if (total > 0) onUploadProgress?.call((sent / total).clamp(0, 1));
+        },
+      );
       return _segments(response.data);
     } catch (error) {
       throw Exception(_serverError(error));
