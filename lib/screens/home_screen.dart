@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/media_segment.dart';
 import '../providers/app_providers.dart';
 import '../domain/repositories/media_repository.dart';
+import '../services/audio_extractor.dart';
 import '../services/settings_store.dart';
 import '../services/transcript_cache.dart';
 import '../services/transcript_export.dart';
@@ -47,6 +48,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _downloading = false;
   double? _downloadProgress;
   String? _error;
+  String? _busyMessage;
+  double? _uploadProgress;
 
   static const _languages = <String, String>{
     'Arabic': 'العربية',
@@ -95,6 +98,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _busyMessage = null;
+      _uploadProgress = null;
     });
     try {
       await task();
@@ -103,7 +108,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         setState(() => _error = _friendlyError(error));
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _busyMessage = null;
+          _uploadProgress = null;
+        });
+      }
     }
   }
 
@@ -320,6 +331,56 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }.contains(extension);
   }
 
+
+  Future<List<MediaSegment>> _transcribeFileWithProgress(
+    File source, {
+    required bool extractVideoAudio,
+  }) async {
+    File uploadFile = source;
+    File? extractedAudio;
+    try {
+      if (extractVideoAudio) {
+        if (mounted) {
+          setState(() {
+            _busyMessage = 'جارٍ استخراج الصوت من الفيديو على الهاتف...';
+            _uploadProgress = null;
+          });
+        }
+        extractedAudio = await AudioExtractor.extractToOpus(source);
+        uploadFile = extractedAudio;
+      }
+      if (mounted) {
+        setState(() {
+          _busyMessage = 'جارٍ رفع الصوت فقط إلى الخادم...';
+          _uploadProgress = 0;
+        });
+      }
+      final rows = await _repository.transcribeFile(
+        uploadFile,
+        onUploadProgress: (progress) {
+          if (!mounted) return;
+          setState(() {
+            _uploadProgress = progress;
+            _busyMessage = progress >= 1
+                ? 'تم رفع الصوت، جارٍ تفريغه بواسطة Whisper...'
+                : 'جارٍ رفع الصوت... ' + (progress * 100).round().toString() + '%';
+          });
+        },
+      );
+      if (mounted) {
+        setState(() {
+          _busyMessage = 'اكتمل التفريغ، جارٍ تجهيز النص...';
+          _uploadProgress = null;
+        });
+      }
+      return rows;
+    } finally {
+      if (extractedAudio != null && await extractedAudio.exists()) {
+        await extractedAudio.delete();
+      }
+    }
+  }
+
   Future<void> _transcribeCurrentVideo() async {
     final path = _sourceKey;
     if (!_isLocalVideo || !await File(path).exists()) {
@@ -329,7 +390,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     await _run(() async {
       final file = File(path);
-      final rows = await _repository.transcribeFile(file);
+      final rows = await _transcribeFileWithProgress(
+        file,
+        extractVideoAudio: true,
+      );
       await _cache.save(source: path, title: _title, segments: rows);
       if (!mounted) return;
       setState(() {
@@ -348,7 +412,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final file = File(result.files.single.path!);
     await _run(() async {
       final title = result.files.single.name;
-      final rows = await _repository.transcribeFile(file);
+      final rows = await _transcribeFileWithProgress(
+        file,
+        extractVideoAudio: false,
+      );
       await _cache.save(source: file.path, title: title, segments: rows);
       if (mounted) {
         setState(() {
@@ -662,9 +729,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               LinearProgressIndicator(value: _downloadProgress),
           ],
           if (_busy)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  Text(_busyMessage ?? 'جارٍ تنفيذ العملية...'),
+                  const SizedBox(height: 10),
+                  LinearProgressIndicator(value: _uploadProgress),
+                ],
+              ),
             ),
           if (_error != null)
             Padding(
