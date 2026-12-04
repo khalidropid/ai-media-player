@@ -17,8 +17,11 @@ class BackendMediaRepository implements MediaRepository {
       _api.transcribeUrl(url);
 
   @override
-  Future<List<MediaSegment>> transcribeFile(File file) =>
-      _api.transcribeFile(file);
+  Future<List<MediaSegment>> transcribeFile(
+    File file, {
+    void Function(double progress)? onUploadProgress,
+  }) =>
+      _api.transcribeFile(file, onUploadProgress: onUploadProgress);
 
   @override
   Future<List<MediaSegment>> translate(
