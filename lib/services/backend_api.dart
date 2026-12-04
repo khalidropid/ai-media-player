@@ -120,7 +120,7 @@ class BackendApi {
         '/api/v1/transcribe',
         data: form,
         onSendProgress: (sent, total) {
-          if (total > 0) onUploadProgress?.call((sent / total).clamp(0, 1));
+          if (total > 0) onUploadProgress?.call((sent / total).clamp(0, 1).toDouble());
         },
       );
       return _segments(response.data);
