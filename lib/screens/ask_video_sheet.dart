@@ -209,7 +209,10 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
                               Padding(
                                 padding: const EdgeInsets.only(top: 8),
                                 child: OutlinedButton.icon(
-                                  onPressed: () => widget.onSeek(evidence.start),
+                                  onPressed: () {
+                                    widget.onSeek(evidence.start);
+                                    Navigator.of(context).pop();
+                                  },
                                   icon: const Icon(Icons.play_arrow, size: 18),
                                   label: Text(
                                     '${_formatTime(evidence.start)}  •  ${evidence.quote}',
