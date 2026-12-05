@@ -189,6 +189,33 @@ class BackendApi {
     }
   }
 
+  Future<Map<String, dynamic>> askVideo({
+    required String mediaId,
+    required String question,
+    required List<MediaSegment> segments,
+    required List<Map<String, String>> history,
+  }) async {
+    try {
+      final client = await _client();
+      final response = await client.post(
+        '/api/v1/ask',
+        data: {
+          'media_id': mediaId,
+          'question': question,
+          'segments': segments.map((segment) => segment.toJson()).toList(),
+          'history': history,
+        },
+      );
+      final payload = _payload(response.data);
+      if (payload is! Map) {
+        throw Exception('استجابة غير متوقعة من مساعد الفيديو');
+      }
+      return Map<String, dynamic>.from(payload);
+    } catch (error) {
+      throw Exception(_serverError(error));
+    }
+  }
+
   Future<String> export(List<MediaSegment> segments, String format) async {
     try {
       final client = await _client();
