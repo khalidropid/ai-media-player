@@ -4,7 +4,8 @@ A Flutter Android media player with AI transcription, multilingual translation, 
 
 ## Current client features
 - Play local audio/video files and resolve online media URLs.
-- Transcribe local audio files and online URLs through the backend.
+- Extract audio locally from video files to mono Opus before upload.
+- Transcribe standalone local audio files and online media URLs through the backend.
 - Translate timestamped segments in batches with selectable target language.
 - Display original and translated subtitles over the video, synchronized to playback.
 - Search transcripts and seek directly to a segment.
@@ -18,7 +19,7 @@ A Flutter Android media player with AI transcription, multilingual translation, 
 - Arabic RTL interface and dark Material theme.
 
 ## Backend
-The backend is already deployed separately and is not built by this repository.
+The backend is deployed separately and is not built by this repository.
 
 Default API base URL: https://ai-media-backend-ifyy.onrender.com
 
@@ -44,15 +45,15 @@ flutter build apk --release --split-per-abi
 
 ## API contract used
 - `GET /health`
-- `POST /api/v1/resolve-url` with `{ "url": "..." }`
-- `GET /api/v1/proxy-stream` (Range requests supported)
-- `POST /api/v1/transcribe` (multipart file or JSON online URL)
-- `POST /api/v1/translate-chunk` with `{ "segments": [...], "target_lang": "..." }`
+- `POST /api/v1/resolve-url` with JSON `{ "url": "..." }`
+- `GET /api/v1/proxy-stream` with a public HTTP(S) media URL (Range requests supported; redirect destinations are revalidated)
+- `POST /api/v1/transcribe` with multipart file upload or multipart `url` form field
+- `POST /api/v1/translate-chunk` with JSON `{ "segments": [...], "target_lang": "..." }`
 - `POST /api/v1/export` for SRT/VTT/TXT
 
 ## Known limitations before a production release
 - Offline media download currently targets direct downloadable media URLs. Adaptive HLS/DASH playlists may require server-side packaging and are not guaranteed to be saved as a single playable file.
-- Local audio is uploaded in its original format; on-device normalization/transcoding to 16 kHz mono Opus has not yet been implemented. Older Android devices must retain a fallback path if hardware Opus encoding is unavailable.
+- Video audio is extracted locally to mono Opus before upload. Standalone local audio files currently use the selected source file format.
 - Android sharing currently opens the first shared file when multiple files are selected.
 - Final APK sizes, native player availability, and playback behavior must be verified on physical devices across all three ABIs.
 - The current app is a functional development build, not yet a fully release-certified product.
