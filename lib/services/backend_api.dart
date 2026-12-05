@@ -96,8 +96,9 @@ class BackendApi {
   Future<List<MediaSegment>> transcribeUrl(String url) async {
     try {
       final client = await _client();
-      final response =
-          await client.post('/api/v1/transcribe', data: {'url': url});
+      // The backend accepts URL transcription as a multipart form field.
+      final form = FormData.fromMap({'url': url});
+      final response = await client.post('/api/v1/transcribe', data: form);
       return _segments(response.data);
     } catch (error) {
       throw Exception(_serverError(error));
@@ -120,7 +121,9 @@ class BackendApi {
         '/api/v1/transcribe',
         data: form,
         onSendProgress: (sent, total) {
-          if (total > 0) onUploadProgress?.call((sent / total).clamp(0, 1).toDouble());
+          if (total > 0) {
+            onUploadProgress?.call((sent / total).clamp(0, 1).toDouble());
+          }
         },
       );
       return _segments(response.data);
@@ -139,8 +142,7 @@ class BackendApi {
     }
     return rows
         .whereType<Map>()
-        .map((row) =>
-            MediaSegment.fromJson(Map<String, dynamic>.from(row)))
+        .map((row) => MediaSegment.fromJson(Map<String, dynamic>.from(row)))
         .toList();
   }
 
