@@ -31,6 +31,20 @@ class BackendMediaRepository implements MediaRepository {
       _api.translate(segments, language);
 
   @override
+  Future<Map<String, dynamic>> askVideo({
+    required String mediaId,
+    required String question,
+    required List<MediaSegment> segments,
+    required List<Map<String, String>> history,
+  }) =>
+      _api.askVideo(
+        mediaId: mediaId,
+        question: question,
+        segments: segments,
+        history: history,
+      );
+
+  @override
   Future<String> export(List<MediaSegment> segments, String format) =>
       _api.export(segments, format);
 }

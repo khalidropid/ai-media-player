@@ -13,5 +13,11 @@ abstract interface class MediaRepository {
     List<MediaSegment> segments,
     String language,
   );
+  Future<Map<String, dynamic>> askVideo({
+    required String mediaId,
+    required String question,
+    required List<MediaSegment> segments,
+    required List<Map<String, String>> history,
+  });
   Future<String> export(List<MediaSegment> segments, String format);
 }
