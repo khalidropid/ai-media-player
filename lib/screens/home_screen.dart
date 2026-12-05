@@ -452,7 +452,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       useSafeArea: true,
       builder: (sheetContext) => AskVideoSheet(
         title: _title,
-        segments: List<MediaSegment>.unmodifiable(_segments),
         onAsk: (question, history) => _repository.askVideo(
           mediaId: _sourceKey.isEmpty ? _title : _sourceKey,
           question: question,
