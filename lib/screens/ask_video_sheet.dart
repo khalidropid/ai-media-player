@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../models/media_segment.dart';
-
 typedef AskVideoRequest = Future<Map<String, dynamic>> Function(
   String question,
   List<Map<String, String>> history,
@@ -11,13 +9,11 @@ class AskVideoSheet extends StatefulWidget {
   const AskVideoSheet({
     super.key,
     required this.title,
-    required this.segments,
     required this.onAsk,
     required this.onSeek,
   });
 
   final String title;
-  final List<MediaSegment> segments;
   final AskVideoRequest onAsk;
   final ValueChanged<double> onSeek;
 
@@ -65,7 +61,6 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
           ? rawEvidence.whereType<Map>().map((item) {
               return _Evidence(
                 start: _number(item['start']),
-                end: _number(item['end']),
                 quote: (item['quote'] ?? '').toString(),
               );
             }).where((item) => item.quote.isNotEmpty).toList()
@@ -289,11 +284,9 @@ class _ChatMessage {
 class _Evidence {
   const _Evidence({
     required this.start,
-    required this.end,
     required this.quote,
   });
 
   final double start;
-  final double end;
   final String quote;
 }
