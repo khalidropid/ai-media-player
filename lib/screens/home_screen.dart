@@ -120,6 +120,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   String _friendlyError(Object error) {
     final message = error.toString().replaceFirst('Exception: ', '');
+    final normalized = message.toLowerCase();
+    if (normalized.contains('not a bot') ||
+        normalized.contains('cookies-from-browser') ||
+        normalized.contains('cookies for the authentication')) {
+      return 'رفض YouTube جلب الفيديو وطلب التحقق من تسجيل الدخول. يمكن لمسؤول الخادم إعداد YOUTUBE_COOKIES في Render. كحل مؤقت، نزّل الفيديو أو الصوت إلى هاتفك ثم اختر الملف من التطبيق لتفريغه. لا تشارك ملف Cookies لأنه يحتوي بيانات جلسة خاصة.';
+    }
     if (message.contains('SocketException') ||
         message.contains('Connection')) {
       return 'تعذر الاتصال بالخادم. تحقق من الإنترنت ورابط الخادم من الإعدادات.';
