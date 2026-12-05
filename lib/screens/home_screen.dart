@@ -16,6 +16,7 @@ import '../services/transcript_cache.dart';
 import '../services/transcript_export.dart';
 import '../services/share_intent_service.dart';
 import 'settings_screen.dart';
+import 'ask_video_sheet.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -439,6 +440,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         await _saveCurrentTranscript();
       });
 
+
+  Future<void> _askAboutVideo() async {
+    if (_segments.isEmpty) {
+      setState(() => _error = 'فرّغ صوت الفيديو أولاً حتى أتمكن من الإجابة من محتواه.');
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => AskVideoSheet(
+        title: _title,
+        segments: List<MediaSegment>.unmodifiable(_segments),
+        onAsk: (question, history) => _repository.askVideo(
+          mediaId: _sourceKey.isEmpty ? _title : _sourceKey,
+          question: question,
+          segments: List<MediaSegment>.unmodifiable(_segments),
+          history: history,
+        ),
+        onSeek: (seconds) {
+          _player.seek(Duration(milliseconds: (seconds * 1000).round()));
+        },
+      ),
+    );
+  }
+
   Future<void> _saveCurrentTranscript() async {
     if (_sourceKey.isEmpty || _segments.isEmpty) return;
     await _cache.save(
@@ -774,6 +801,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ],
           ),
           if (_segments.isNotEmpty) ...[
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _busy ? null : _askAboutVideo,
+                icon: const Icon(Icons.auto_awesome),
+                label: const Text('اسأل عن هذا الفيديو'),
+              ),
+            ),
+            const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               initialValue: _targetLanguage,
               decoration: const InputDecoration(
