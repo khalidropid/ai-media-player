@@ -211,12 +211,10 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
                                 child: OutlinedButton.icon(
                                   onPressed: () => widget.onSeek(evidence.start),
                                   icon: const Icon(Icons.play_arrow, size: 18),
-                                  label: Flexible(
-                                    child: Text(
-                                      '${_formatTime(evidence.start)}  •  ${evidence.quote}',
-                                      maxLines: 3,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                                  label: Text(
+                                    '${_formatTime(evidence.start)}  •  ${evidence.quote}',
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ),
