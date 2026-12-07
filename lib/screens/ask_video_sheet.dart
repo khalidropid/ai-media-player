@@ -63,6 +63,9 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
               'content': message.content,
             })
         .toList();
+    final requestHistory = history.length > 8
+        ? history.sublist(history.length - 8)
+        : history;
     setState(() {
       _messages.add(_ChatMessage(role: 'user', content: question));
       _input.clear();
@@ -73,7 +76,7 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
     _scrollToBottom();
 
     try {
-      final response = await widget.onAsk(question, history);
+      final response = await widget.onAsk(question, requestHistory);
       final answer = (response['answer'] ?? '').toString().trim();
       final rawEvidence = response['evidence'];
       final evidence = rawEvidence is List
