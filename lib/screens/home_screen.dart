@@ -445,6 +445,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _translate() => _run(() async {
         if (_segments.isEmpty) throw Exception('قم بتفريغ الصوت أولاً');
         final sourceSegments = List<MediaSegment>.of(_segments);
+        final translationWatch = Stopwatch()..start();
         try {
           final translated = await TranslationBatchRunner.translate(
             segments: sourceSegments,
@@ -461,6 +462,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               });
             },
           );
+          translationWatch.stop();
+          debugPrint(
+            'translation_completed elapsed_ms=${translationWatch.elapsedMilliseconds} segments=${translated.length} target_language=$_targetLanguage',
+          );
           if (!mounted) return;
           setState(() {
             _segments = translated;
@@ -469,6 +474,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           });
           await _saveCurrentTranscript();
         } catch (_) {
+          translationWatch.stop();
+          debugPrint(
+            'translation_failed elapsed_ms=${translationWatch.elapsedMilliseconds} translated_segments=${_segments.where((segment) => segment.translated.isNotEmpty).length}',
+          );
           // Keep already completed batches if a later request fails.
           await _saveCurrentTranscript();
           rethrow;
