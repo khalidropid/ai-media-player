@@ -165,25 +165,25 @@ class BackendApi {
           : payload;
       if (rows is! List) throw Exception('صيغة الترجمة غير متوقعة');
 
-      final translatedRows = rows.whereType<Map>().toList();
-      return List<MediaSegment>.generate(segments.length, (index) {
-        final original = segments[index];
-        if (index >= translatedRows.length) return original;
-        final row = Map<String, dynamic>.from(translatedRows[index]);
-        final merged = <String, dynamic>{
-          ...original.toJson(),
-          ...row,
-          'id': row['id'] ?? original.id,
-          'start': row['start'] ?? original.start,
-          'end': row['end'] ?? original.end,
-          'original': row['original'] ?? original.original,
-          'translated': row['translated'] ??
-              row['translation'] ??
-              row['text'] ??
-              original.translated,
-        };
-        return MediaSegment.fromJson(merged);
-      });
+      final translatedById = <String, Map<String, dynamic>>{};
+      for (final item in rows.whereType<Map>()) {
+        final row = Map<String, dynamic>.from(item);
+        final id = row['id'];
+        if (id != null) translatedById[id.toString()] = row;
+      }
+
+      // Match by stable segment ID and never accept timing/text changes from
+      // the translation response. This keeps subtitles locked to the source.
+      return segments.map((original) {
+        final row = translatedById[original.id];
+        if (row == null) return original;
+        final translated = (row['translated'] ??
+                row['translation'] ??
+                row['text'] ??
+                original.translated)
+            .toString();
+        return original.copyWith(translated: translated);
+      }).toList();
     } catch (error) {
       throw Exception(_serverError(error));
     }
