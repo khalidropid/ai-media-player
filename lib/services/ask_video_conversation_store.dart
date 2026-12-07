@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 class AskVideoConversationStore {
@@ -12,7 +13,7 @@ class AskVideoConversationStore {
   Future<Database> get _db async {
     if (_connection != null) return _connection!;
     _connection = await openDatabase(
-      _databasePath ?? await getDatabasesPath() + '/ask_video_conversations.db',
+      _databasePath ?? p.join(await getDatabasesPath(), 'ask_video_conversations.db'),
       version: 1,
       onCreate: (db, version) async {
         await db.execute('''
