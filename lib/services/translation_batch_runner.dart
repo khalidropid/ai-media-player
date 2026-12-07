@@ -43,17 +43,24 @@ class TranslationBatchRunner {
     final results = List<MediaSegment>.of(segments);
     var nextBatch = 0;
     var completedSegments = 0;
+    var hasFailed = false;
     final workerCount = maxConcurrency < batches.length
         ? maxConcurrency
         : batches.length;
 
     Future<void> worker() async {
-      while (true) {
+      while (!hasFailed) {
         final batchIndex = nextBatch++;
         if (batchIndex >= batches.length) return;
 
         final batch = batches[batchIndex];
-        final translatedRows = await translateBatch(batch);
+        late final List<MediaSegment> translatedRows;
+        try {
+          translatedRows = await translateBatch(batch);
+        } catch (_) {
+          hasFailed = true;
+          rethrow;
+        }
         final translatedById = <String, MediaSegment>{
           for (final row in translatedRows) row.id: row,
         };
