@@ -91,7 +91,9 @@ void main() {
                 'abstained': false,
               },
             ],
-            onMessagesChanged: (messages) => persistedMessages = messages,
+            onMessagesChanged: (messages) async {
+              persistedMessages = messages;
+            },
             onAsk: (question, history) async {
               submittedHistory = history;
               return {
