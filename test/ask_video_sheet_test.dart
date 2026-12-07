@@ -65,6 +65,64 @@ void main() {
     expect(find.text('اسأل عن هذا الفيديو'), findsNothing);
   });
 
+
+  testWidgets('restores saved chat and includes it in follow-up context', (tester) async {
+    List<Map<String, dynamic>>? persistedMessages;
+    List<Map<String, String>>? submittedHistory;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AskVideoSheet(
+            title: 'Test video',
+            initialMessages: const [
+              {
+                'role': 'user',
+                'content': 'ما المقصود بالطاقة؟',
+                'evidence': <Map<String, dynamic>>[],
+                'abstained': false,
+              },
+              {
+                'role': 'assistant',
+                'content': 'الطاقة هي القدرة على بذل شغل.',
+                'evidence': [
+                  {'start': 8.0, 'quote': 'القدرة على بذل شغل'},
+                ],
+                'abstained': false,
+              },
+            ],
+            onMessagesChanged: (messages) => persistedMessages = messages,
+            onAsk: (question, history) async {
+              submittedHistory = history;
+              return {
+                'answer': 'وتظهر الطاقة في صور متعددة.',
+                'abstained': false,
+                'evidence': [
+                  {'start': 18.0, 'quote': 'صور متعددة'},
+                ],
+              };
+            },
+            onSeek: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('ما المقصود بالطاقة؟'), findsOneWidget);
+    expect(find.text('الطاقة هي القدرة على بذل شغل.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'اذكر أمثلة عليها');
+    await tester.tap(find.byTooltip('إرسال السؤال'));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(submittedHistory, hasLength(2));
+    expect(submittedHistory![0]['content'], 'ما المقصود بالطاقة؟');
+    expect(submittedHistory![1]['content'], 'الطاقة هي القدرة على بذل شغل.');
+    expect(find.text('وتظهر الطاقة في صور متعددة.'), findsOneWidget);
+    expect(persistedMessages, hasLength(4));
+    expect(persistedMessages!.last['content'], 'وتظهر الطاقة في صور متعددة.');
+  });
+
   testWidgets('keeps abstention state visible when evidence is insufficient', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
