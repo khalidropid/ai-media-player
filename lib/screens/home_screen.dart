@@ -11,6 +11,7 @@ import '../models/media_segment.dart';
 import '../providers/app_providers.dart';
 import '../domain/repositories/media_repository.dart';
 import '../services/audio_extractor.dart';
+import '../services/ask_video_conversation_store.dart';
 import '../services/settings_store.dart';
 import '../services/transcript_cache.dart';
 import '../services/transcript_export.dart';
@@ -30,6 +31,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _search = TextEditingController();
   late final SettingsStore _settings;
   late final TranscriptCache _cache;
+  late final AskVideoConversationStore _askVideoConversations;
   late final MediaRepository _repository;
   late final Player _player;
   late final VideoController _video;
@@ -65,6 +67,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.initState();
     _settings = ref.read(settingsStoreProvider);
     _cache = ref.read(transcriptCacheProvider);
+    _askVideoConversations = ref.read(askVideoConversationStoreProvider);
     _repository = ref.read(mediaRepositoryProvider);
     _player = Player();
     _video = VideoController(_player);
@@ -446,14 +449,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       setState(() => _error = 'فرّغ صوت الفيديو أولاً حتى أتمكن من الإجابة من محتواه.');
       return;
     }
+    final conversationKey =
+        _sourceKey.trim().isEmpty ? 'title:$_title' : _sourceKey.trim();
+    final savedMessages = await _askVideoConversations.load(conversationKey);
+    if (!mounted) return;
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetContext) => AskVideoSheet(
         title: _title,
+        initialMessages: savedMessages,
+        onMessagesChanged: (messages) {
+          unawaited(
+            _askVideoConversations.save(
+              source: conversationKey,
+              title: _title,
+              messages: messages,
+            ),
+          );
+        },
         onAsk: (question, history) => _repository.askVideo(
-          mediaId: _sourceKey.isEmpty ? _title : _sourceKey,
+          mediaId: conversationKey,
           question: question,
           segments: List<MediaSegment>.unmodifiable(_segments),
           history: history,
