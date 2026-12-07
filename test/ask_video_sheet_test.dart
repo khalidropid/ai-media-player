@@ -125,6 +125,49 @@ void main() {
     expect(persistedMessages!.last['content'], 'وتظهر الطاقة في صور متعددة.');
   });
 
+
+  testWidgets('limits submitted context to the latest eight turns', (tester) async {
+    final savedMessages = List<Map<String, dynamic>>.generate(
+      10,
+      (index) => {
+        'role': index.isEven ? 'user' : 'assistant',
+        'content': 'message-$index',
+        'evidence': <Map<String, dynamic>>[],
+        'abstained': false,
+      },
+    );
+    List<Map<String, String>>? submittedHistory;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AskVideoSheet(
+            title: 'Test video',
+            initialMessages: savedMessages,
+            onAsk: (question, history) async {
+              submittedHistory = history;
+              return {
+                'answer': 'إجابة المتابعة.',
+                'abstained': true,
+                'evidence': <Map<String, dynamic>>[],
+              };
+            },
+            onSeek: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(find.byType(TextField), 'تابع الشرح');
+    await tester.tap(find.byTooltip('إرسال السؤال'));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(submittedHistory, hasLength(8));
+    expect(submittedHistory!.first['content'], 'message-2');
+    expect(submittedHistory!.last['content'], 'message-9');
+  });
+
   testWidgets('keeps abstention state visible when evidence is insufficient', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
