@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -11,6 +12,7 @@ import '../models/media_segment.dart';
 import '../providers/app_providers.dart';
 import '../domain/repositories/media_repository.dart';
 import '../services/audio_extractor.dart';
+import '../services/translation_batch_runner.dart';
 import '../services/ask_video_conversation_store.dart';
 import '../services/settings_store.dart';
 import '../services/transcript_cache.dart';
@@ -350,7 +352,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             _uploadProgress = null;
           });
         }
+        final extractionWatch = Stopwatch()..start();
         extractedAudio = await AudioExtractor.extractToOpus(source);
+        extractionWatch.stop();
+        debugPrint(
+          'audio_extraction_completed elapsed_ms=${extractionWatch.elapsedMilliseconds} bytes=${await extractedAudio.length()}',
+        );
         uploadFile = extractedAudio;
       }
       if (mounted) {
@@ -359,6 +366,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _uploadProgress = 0;
         });
       }
+      final transcriptionWatch = Stopwatch()..start();
       final rows = await _repository.transcribeFile(
         uploadFile,
         onUploadProgress: (progress) {
@@ -370,6 +378,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 : 'جارٍ رفع الصوت... ${(progress * 100).round()}%';
           });
         },
+      );
+      transcriptionWatch.stop();
+      debugPrint(
+        'transcription_request_completed elapsed_ms=${transcriptionWatch.elapsedMilliseconds} segments=${rows.length} upload_bytes=${await uploadFile.length()}',
       );
       if (mounted) {
         setState(() {
@@ -433,14 +445,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Future<void> _translate() => _run(() async {
         if (_segments.isEmpty) throw Exception('قم بتفريغ الصوت أولاً');
-        final translated = <MediaSegment>[];
-        for (var i = 0; i < _segments.length; i += 30) {
-          final chunk = _segments.skip(i).take(30).toList();
-          translated.addAll(await _repository.translate(chunk, _targetLanguage));
+        final sourceSegments = List<MediaSegment>.of(_segments);
+        try {
+          final translated = await TranslationBatchRunner.translate(
+            segments: sourceSegments,
+            translateBatch: (batch) =>
+                _repository.translate(batch, _targetLanguage),
+            batchSize: 30,
+            maxConcurrency: 2,
+            onProgress: (completed, total, partialResults) {
+              if (!mounted) return;
+              setState(() {
+                _segments = partialResults;
+                _busyMessage = 'جارٍ ترجمة المقاطع... $completed/$total';
+                _uploadProgress = completed / total;
+              });
+            },
+          );
+          if (!mounted) return;
+          setState(() {
+            _segments = translated;
+            _busyMessage = 'اكتملت الترجمة';
+            _uploadProgress = 1;
+          });
+          await _saveCurrentTranscript();
+        } catch (_) {
+          // Keep already completed batches if a later request fails.
+          await _saveCurrentTranscript();
+          rethrow;
         }
-        if (!mounted) return;
-        setState(() => _segments = translated);
-        await _saveCurrentTranscript();
       });
 
 
