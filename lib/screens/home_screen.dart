@@ -471,7 +471,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           );
         },
         onAsk: (question, history) => _repository.askVideo(
-          mediaId: conversationKey,
+          mediaId: _sourceKey.isEmpty ? _title : _sourceKey,
           question: question,
           segments: List<MediaSegment>.unmodifiable(_segments),
           history: history,
