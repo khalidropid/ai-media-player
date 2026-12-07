@@ -461,15 +461,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       builder: (sheetContext) => AskVideoSheet(
         title: _title,
         initialMessages: savedMessages,
-        onMessagesChanged: (messages) {
-          unawaited(
+        onMessagesChanged: (messages) =>
             _askVideoConversations.save(
-              source: conversationKey,
-              title: _title,
-              messages: messages,
-            ),
-          );
-        },
+          source: conversationKey,
+          title: _title,
+          messages: messages,
+        ),
         onAsk: (question, history) => _repository.askVideo(
           mediaId: _sourceKey.isEmpty ? _title : _sourceKey,
           question: question,
