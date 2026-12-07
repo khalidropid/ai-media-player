@@ -11,11 +11,16 @@ class AskVideoSheet extends StatefulWidget {
     required this.title,
     required this.onAsk,
     required this.onSeek,
+    this.initialMessages = const [],
+    this.onMessagesChanged,
   });
 
   final String title;
   final AskVideoRequest onAsk;
   final ValueChanged<double> onSeek;
+  final List<Map<String, dynamic>> initialMessages;
+  final Future<void> Function(List<Map<String, dynamic>> messages)?
+      onMessagesChanged;
 
   @override
   State<AskVideoSheet> createState() => _AskVideoSheetState();
@@ -27,6 +32,21 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
   final List<_ChatMessage> _messages = [];
   bool _sending = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _messages.addAll(
+      widget.initialMessages.map(_ChatMessage.fromJson),
+    );
+    if (_messages.isNotEmpty) _scrollToBottom();
+  }
+
+  Future<void> _persistMessages() async {
+    final callback = widget.onMessagesChanged;
+    if (callback == null) return;
+    await callback(_messages.map((message) => message.toJson()).toList());
+  }
 
   @override
   void dispose() {
@@ -45,6 +65,9 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
               'content': message.content,
             })
         .toList();
+    final requestHistory = history.length > 8
+        ? history.sublist(history.length - 8)
+        : history;
     setState(() {
       _messages.add(_ChatMessage(role: 'user', content: question));
       _input.clear();
@@ -54,7 +77,8 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
     _scrollToBottom();
 
     try {
-      final response = await widget.onAsk(question, history);
+      await _persistMessages();
+      final response = await widget.onAsk(question, requestHistory);
       final answer = (response['answer'] ?? '').toString().trim();
       final rawEvidence = response['evidence'];
       final evidence = rawEvidence is List
@@ -74,6 +98,7 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
           abstained: response['abstained'] == true,
         ));
       });
+      await _persistMessages();
       _scrollToBottom();
     } catch (error) {
       if (mounted) setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
@@ -280,6 +305,38 @@ class _ChatMessage {
   final String content;
   final List<_Evidence> evidence;
   final bool abstained;
+
+  factory _ChatMessage.fromJson(Map<String, dynamic> json) {
+    final rawEvidence = json['evidence'];
+    return _ChatMessage(
+      role: (json['role'] ?? 'assistant').toString(),
+      content: (json['content'] ?? '').toString(),
+      evidence: rawEvidence is List
+          ? rawEvidence.whereType<Map>().map((item) {
+              return _Evidence(
+                start: _number(item['start']),
+                quote: (item['quote'] ?? '').toString(),
+              );
+            }).where((item) => item.quote.isNotEmpty).toList()
+          : const [],
+      abstained: json['abstained'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'role': role,
+        'content': content,
+        'evidence': evidence
+            .map((item) => {
+                  'start': item.start,
+                  'quote': item.quote,
+                })
+            .toList(),
+        'abstained': abstained,
+      };
+
+  static double _number(dynamic value) =>
+      value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
 }
 
 class _Evidence {
