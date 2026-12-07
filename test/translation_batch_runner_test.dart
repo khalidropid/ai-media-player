@@ -74,6 +74,40 @@ void main() {
       );
     });
 
+    test('does not schedule further batches after a batch fails', () async {
+      final startedBatches = <String>[];
+      final source = List.generate(
+        6,
+        (index) => MediaSegment(
+          id: '$index',
+          start: index.toDouble(),
+          end: index + 1.0,
+          original: 'source-$index',
+        ),
+      );
+
+      await expectLater(
+        TranslationBatchRunner.translate(
+          segments: source,
+          batchSize: 2,
+          maxConcurrency: 2,
+          translateBatch: (batch) async {
+            startedBatches.add(batch.first.id);
+            if (batch.first.id == '0') {
+              throw StateError('provider unavailable');
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+            return batch
+                .map((segment) => segment.copyWith(translated: 'ok'))
+                .toList();
+          },
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(startedBatches, ['0', '2']);
+    });
+
     test('returns an empty list without making a request', () async {
       var called = false;
       final result = await TranslationBatchRunner.translate(
