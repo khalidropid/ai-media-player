@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/repositories/backend_media_repository.dart';
 import '../domain/repositories/media_repository.dart';
+import '../services/ask_video_conversation_store.dart';
 import '../services/backend_api.dart';
 import '../services/settings_store.dart';
 import '../services/transcript_cache.dart';
@@ -16,6 +17,15 @@ final transcriptCacheProvider = Provider<TranscriptCache>((ref) {
     cache.close();
   });
   return cache;
+});
+
+final askVideoConversationStoreProvider =
+    Provider<AskVideoConversationStore>((ref) {
+  final store = AskVideoConversationStore();
+  ref.onDispose(() {
+    store.close();
+  });
+  return store;
 });
 
 final mediaRepositoryProvider = Provider<MediaRepository>((ref) {
