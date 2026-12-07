@@ -19,7 +19,8 @@ class AskVideoSheet extends StatefulWidget {
   final AskVideoRequest onAsk;
   final ValueChanged<double> onSeek;
   final List<Map<String, dynamic>> initialMessages;
-  final ValueChanged<List<Map<String, dynamic>>>? onMessagesChanged;
+  final Future<void> Function(List<Map<String, dynamic>> messages)?
+      onMessagesChanged;
 
   @override
   State<AskVideoSheet> createState() => _AskVideoSheetState();
@@ -38,12 +39,13 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
     _messages.addAll(
       widget.initialMessages.map(_ChatMessage.fromJson),
     );
+    if (_messages.isNotEmpty) _scrollToBottom();
   }
 
-  void _persistMessages() {
-    widget.onMessagesChanged?.call(
-      _messages.map((message) => message.toJson()).toList(),
-    );
+  Future<void> _persistMessages() async {
+    final callback = widget.onMessagesChanged;
+    if (callback == null) return;
+    await callback(_messages.map((message) => message.toJson()).toList());
   }
 
   @override
@@ -72,10 +74,10 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
       _sending = true;
       _error = null;
     });
-    _persistMessages();
     _scrollToBottom();
 
     try {
+      await _persistMessages();
       final response = await widget.onAsk(question, requestHistory);
       final answer = (response['answer'] ?? '').toString().trim();
       final rawEvidence = response['evidence'];
@@ -96,7 +98,7 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
           abstained: response['abstained'] == true,
         ));
       });
-      _persistMessages();
+      await _persistMessages();
       _scrollToBottom();
     } catch (error) {
       if (mounted) setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
