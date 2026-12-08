@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ai_media_player/models/media_segment.dart';
+import 'package:ai_media_player/models/translation_rate_limit_exception.dart';
 import 'package:ai_media_player/services/translation_batch_runner.dart';
 
 void main() {
@@ -121,5 +122,98 @@ void main() {
       expect(result, isEmpty);
       expect(called, isFalse);
     });
+
+
+    test('skips segments already translated and reports total progress', () async {
+      final source = [
+        const MediaSegment(id: '0', start: 0, end: 1, original: 'a', translated: 'A'),
+        const MediaSegment(id: '1', start: 1, end: 2, original: 'b'),
+        const MediaSegment(id: '2', start: 2, end: 3, original: 'c', translated: 'C'),
+        const MediaSegment(id: '3', start: 3, end: 4, original: 'd'),
+      ];
+      final requested = <String>[];
+      final progress = <int>[];
+
+      final result = await TranslationBatchRunner.translate(
+        segments: source,
+        batchSize: 1,
+        translateBatch: (batch) async {
+          requested.addAll(batch.map((segment) => segment.id));
+          return batch
+              .map((segment) => segment.copyWith(translated: segment.original.toUpperCase()))
+              .toList();
+        },
+        onProgress: (completed, total, partial) {
+          expect(total, 4);
+          progress.add(completed);
+        },
+      );
+
+      expect(requested, ['1', '3']);
+      expect(result.map((segment) => segment.translated).toList(), ['A', 'B', 'C', 'D']);
+      expect(progress.first, 2);
+      expect(progress.last, 4);
+    });
+
+    test('retries a rate-limited batch and then completes', () async {
+      final source = [
+        const MediaSegment(id: '0', start: 0, end: 1, original: 'hello'),
+      ];
+      var attempts = 0;
+      final waits = <Duration>[];
+
+      final result = await TranslationBatchRunner.translate(
+        segments: source,
+        translateBatch: (batch) async {
+          attempts++;
+          if (attempts == 1) {
+            throw const TranslationRateLimitException(
+              retryAfter: Duration(milliseconds: 1),
+            );
+          }
+          return batch.map((segment) => segment.copyWith(translated: 'مرحبا')).toList();
+        },
+        onRetryWait: (wait, attempt) => waits.add(wait),
+      );
+
+      expect(attempts, 2);
+      expect(waits, [const Duration(milliseconds: 1)]);
+      expect(result.single.translated, 'مرحبا');
+    });
+
+    test('persists partial progress and leaves failed batches untranslated', () async {
+      final source = List.generate(
+        3,
+        (index) => MediaSegment(
+          id: '$index',
+          start: index.toDouble(),
+          end: index + 1.0,
+          original: 'source-$index',
+        ),
+      );
+      final persistedSnapshots = <List<String>>[];
+
+      await expectLater(
+        TranslationBatchRunner.translate(
+          segments: source,
+          batchSize: 1,
+          maxConcurrency: 1,
+          translateBatch: (batch) async {
+            if (batch.single.id == '1') throw StateError('network failed');
+            return batch.map((segment) => segment.copyWith(translated: 'translated')).toList();
+          },
+          onProgress: (completed, total, partial) {
+            persistedSnapshots.add(partial.map((segment) => segment.translated).toList());
+          },
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(persistedSnapshots, [
+        ['', '', ''],
+        ['translated', '', ''],
+      ]);
+    });
+
   });
 }
