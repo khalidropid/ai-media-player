@@ -192,7 +192,7 @@ class BackendApi {
             ? (error.response?.data['detail'] ?? '').toString()
             : '';
         final match = RegExp(
-          r'(?:retry after|try again in)\\s*(\\d+(?:\\.\\d+)?)\\s*s',
+          r'(?:retry after|try again in)\s*(\d+(?:\.\d+)?)\s*s',
           caseSensitive: false,
         ).firstMatch(detail);
         final seconds = double.tryParse(header ?? '') ??
