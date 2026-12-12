@@ -143,7 +143,7 @@ class BackendApi {
   }) async {
     try {
       final client = await _client();
-      FormData createForm() => FormData.fromMap({
+      Future<FormData> createForm() async => FormData.fromMap({
         'file': await MultipartFile.fromFile(
           file.path,
           filename: file.uri.pathSegments.last,
@@ -158,7 +158,7 @@ class BackendApi {
         try {
           response = await client.post(
             '/api/v1/transcribe-chunk',
-            data: createForm(),
+            data: await createForm(),
             onSendProgress: (sent, total) {
               if (total > 0) {
                 onUploadProgress?.call((sent / total).clamp(0, 1).toDouble());
