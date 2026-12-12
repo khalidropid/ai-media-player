@@ -133,6 +133,61 @@ class BackendApi {
     }
   }
 
+  Future<List<MediaSegment>> transcribeChunk(
+    File file, {
+    required int chunkIndex,
+    required double offsetSeconds,
+    required String mediaId,
+    String? language,
+    void Function(double progress)? onUploadProgress,
+  }) async {
+    try {
+      final client = await _client();
+      Future<FormData> createForm() async => FormData.fromMap({
+        'file': await MultipartFile.fromFile(
+          file.path,
+          filename: file.uri.pathSegments.last,
+        ),
+        'chunk_index': chunkIndex,
+        'offset_seconds': offsetSeconds,
+        'media_id': mediaId,
+        if (language != null && language.isNotEmpty) 'language': language,
+      });
+      Response<dynamic>? response;
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          response = await client.post(
+            '/api/v1/transcribe-chunk',
+            data: await createForm(),
+            onSendProgress: (sent, total) {
+              if (total > 0) {
+                onUploadProgress?.call((sent / total).clamp(0, 1).toDouble());
+              }
+            },
+          );
+          break;
+        } on DioException catch (error) {
+          final code = error.response?.statusCode;
+          final retryable = code == 429 || code == 503 || code == 502;
+          if (!retryable || attempt == 2) rethrow;
+          final header = error.response?.headers.value('retry-after');
+          final retrySeconds = double.tryParse(header ?? '') ??
+              (1 << attempt).toDouble();
+          final bounded = retrySeconds.clamp(1.0, 60.0);
+          await Future<void>.delayed(
+            Duration(milliseconds: (bounded * 1000).round()),
+          );
+        }
+      }
+      if (response == null) {
+        throw Exception('لم تكتمل محاولة تفريغ الجزء الصوتي');
+      }
+      return _segments(response.data);
+    } catch (error) {
+      throw Exception(_serverError(error));
+    }
+  }
+
   List<MediaSegment> _segments(dynamic raw) {
     final payload = _payload(raw);
     dynamic rows = payload is Map

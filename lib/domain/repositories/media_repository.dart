@@ -9,7 +9,14 @@ abstract interface class MediaRepository {
     File file, {
     void Function(double progress)? onUploadProgress,
   });
-  Future<List<MediaSegment>> translate(
+    Future<List<MediaSegment>> transcribeChunk(
+    File file, {
+    required int chunkIndex,
+    required double offsetSeconds,
+    required String mediaId,
+    void Function(double progress)? onUploadProgress,
+  });
+Future<List<MediaSegment>> translate(
     List<MediaSegment> segments,
     String language,
   );
