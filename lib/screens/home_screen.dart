@@ -247,10 +247,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             source: _sourceKey,
             title: _title,
             url: _streamUrl,
-            onProgress: (received, total) {
-              if (mounted && total > 0) {
-              }
-            },
           );
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
