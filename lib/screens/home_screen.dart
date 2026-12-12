@@ -57,7 +57,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String? _sourceLanguage;
   String _streamUrl = '';
   bool _downloading = false;
-  double? _downloadProgress;
   String? _error;
   String? _busyMessage;
   double? _uploadProgress;
@@ -242,7 +241,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         }
         setState(() {
           _downloading = true;
-          _downloadProgress = 0;
         });
         try {
           final item = await _cache.downloadMedia(
@@ -251,7 +249,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             url: _streamUrl,
             onProgress: (received, total) {
               if (mounted && total > 0) {
-                setState(() => _downloadProgress = received / total);
               }
             },
           );
@@ -264,7 +261,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           if (mounted) {
             setState(() {
               _downloading = false;
-              _downloadProgress = null;
             });
           }
         }
@@ -505,35 +501,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('اكتمل تفريغ صوت الفيديو بنجاح')),
       );
-    });
-  }
-
-  Future<void> _pickAndTranscribe() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.audio);
-    if (result == null || result.files.single.path == null) return;
-    final file = File(result.files.single.path!);
-    await _run(() async {
-      final title = result.files.single.name;
-      setState(() {
-        _sourceKey = file.path;
-        _title = title;
-      });
-      final rows = await _transcribeFileWithProgress(
-        file,
-        extractVideoAudio: false,
-      );
-      if (!mounted) return;
-      setState(() {
-        _segments = rows;
-        _selectedTab = 2;
-      });
-      if (_cancelRequested) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إيقاف التفريغ. يمكنك استئنافه لاحقاً.')),
-        );
-        return;
-      }
-      await _cache.save(source: file.path, title: title, segments: rows);
     });
   }
 
@@ -1222,10 +1189,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ));
     }
     if (_assistantLoading || _assistantLoadedFor != _conversationKey) {
-      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const CircularProgressIndicator(),
-        const SizedBox(height: 12),
-        const Text('جارٍ تحميل المحادثة...'),
+      return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        CircularProgressIndicator(),
+        SizedBox(height: 12),
+        Text('جارٍ تحميل المحادثة...'),
       ]));
     }
     return AskVideoSheet(
