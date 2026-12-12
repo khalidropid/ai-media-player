@@ -746,6 +746,68 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  Future<void> _editSegment(MediaSegment segment) async {
+    final original = TextEditingController(text: segment.original);
+    final translated = TextEditingController(text: segment.translated);
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('تحرير المقطع'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: original,
+              minLines: 2,
+              maxLines: 5,
+              decoration: const InputDecoration(labelText: 'النص الأصلي'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: translated,
+              minLines: 2,
+              maxLines: 5,
+              textDirection: TextDirection.rtl,
+              decoration: const InputDecoration(labelText: 'الترجمة'),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text('التوقيت: ${_time(segment.start)}',
+                  style: Theme.of(dialogContext).textTheme.bodySmall),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (updated == true && mounted) {
+      final index = _segments.indexWhere((item) => item.id == segment.id);
+      if (index >= 0) {
+        setState(() {
+          _segments[index] = MediaSegment(
+            id: segment.id,
+            start: segment.start,
+            end: segment.end,
+            original: original.text.trim(),
+            translated: translated.text.trim(),
+          );
+        });
+        await _saveCurrentTranscript();
+      }
+    }
+    original.dispose();
+    translated.dispose();
+  }
+
   MediaSegment? get _activeSegment {
     final seconds = _position.inMilliseconds / 1000;
     for (final segment in _segments) {
@@ -1123,7 +1185,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       subtitle: _showTranslated && segment.translated.isNotEmpty
                           ? Text(segment.translated, textDirection: TextDirection.rtl)
                           : null,
-                      trailing: Icon(isActive ? Icons.graphic_eq : Icons.play_arrow),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(isActive ? Icons.graphic_eq : Icons.play_arrow),
+                        IconButton(
+                          tooltip: 'تحرير المقطع',
+                          onPressed: _busy ? null : () => _editSegment(segment),
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                        ),
+                      ]),
                     ),
                   );
                 },
