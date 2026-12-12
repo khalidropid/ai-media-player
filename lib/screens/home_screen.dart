@@ -166,6 +166,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _title = title;
           _segments = cached ?? [];
           _sourceLanguage = null;
+          _selectedTab = 1;
         });
       });
 
@@ -183,6 +184,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         _sourceKey = file.path;
         _title = result.files.single.name;
         _segments = cached ?? [];
+        _selectedTab = 1;
       });
     });
   }
@@ -217,6 +219,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _sourceKey = localPath;
           _title = localPath.split(Platform.pathSeparator).last;
           _segments = cached ?? [];
+          _selectedTab = 1;
         });
       });
       return;
@@ -299,6 +302,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           _title = item.title;
                           _streamUrl = '';
                           _segments = cached ?? [];
+                          _selectedTab = 1;
                         });
                       }
                       if (sheetContext.mounted) Navigator.pop(sheetContext);
@@ -340,6 +344,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             _sourceKey = source;
             _title = title;
             _segments = rows;
+            _selectedTab = 2;
           });
         }
       });
@@ -488,6 +493,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       setState(() {
         _segments = rows;
         _sourceKey = path;
+        _selectedTab = 2;
       });
       if (_cancelRequested) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -517,7 +523,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         extractVideoAudio: false,
       );
       if (!mounted) return;
-      setState(() => _segments = rows);
+      setState(() {
+        _segments = rows;
+        _selectedTab = 2;
+      });
       if (_cancelRequested) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('تم إيقاف التفريغ. يمكنك استئنافه لاحقاً.')),
