@@ -1,16 +1,21 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/media_segment.dart';
 import '../providers/app_providers.dart';
 import '../domain/repositories/media_repository.dart';
 import '../services/audio_extractor.dart';
+import '../services/transcription_job_store.dart';
+import '../services/transcription_pipeline.dart';
 import '../services/translation_batch_runner.dart';
 import '../services/ask_video_conversation_store.dart';
 import '../services/settings_store.dart';
@@ -33,6 +38,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   late final SettingsStore _settings;
   late final TranscriptCache _cache;
   late final AskVideoConversationStore _askVideoConversations;
+  late final TranscriptionJobStore _transcriptionJobs;
   late final MediaRepository _repository;
   late final Player _player;
   late final VideoController _video;
@@ -54,6 +60,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String? _error;
   String? _busyMessage;
   double? _uploadProgress;
+  bool _cancelRequested = false;
 
   static const _languages = <String, String>{
     'Arabic': 'العربية',
@@ -69,6 +76,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _settings = ref.read(settingsStoreProvider);
     _cache = ref.read(transcriptCacheProvider);
     _askVideoConversations = ref.read(askVideoConversationStoreProvider);
+    _transcriptionJobs = ref.read(transcriptionJobStoreProvider);
     _repository = ref.read(mediaRepositoryProvider);
     _player = Player();
     _video = VideoController(_player);
@@ -102,6 +110,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (_busy) return;
     setState(() {
       _busy = true;
+      _cancelRequested = false;
       _error = null;
       _busyMessage = null;
       _uploadProgress = null;
@@ -337,63 +346,98 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
 
+  String _stableJobKey(String source) {
+    var hash = 0x811c9dc5;
+    for (final byte in utf8.encode(source)) {
+      hash = ((hash ^ byte) * 0x01000193) & 0xffffffff;
+    }
+    return hash.toRadixString(16).padLeft(8, '0');
+  }
+
   Future<List<MediaSegment>> _transcribeFileWithProgress(
     File source, {
     required bool extractVideoAudio,
   }) async {
-    File uploadFile = source;
-    File? extractedAudio;
-    try {
-      if (extractVideoAudio) {
-        if (mounted) {
-          setState(() {
-            _busyMessage = 'جارٍ استخراج الصوت من الفيديو على الهاتف...';
-            _uploadProgress = null;
-          });
-        }
-        final extractionWatch = Stopwatch()..start();
-        extractedAudio = await AudioExtractor.extractToOpus(source);
-        extractionWatch.stop();
-        debugPrint(
-          'audio_extraction_completed elapsed_ms=${extractionWatch.elapsedMilliseconds} bytes=${await extractedAudio.length()}',
-        );
-        uploadFile = extractedAudio;
-      }
-      if (mounted) {
-        setState(() {
-          _busyMessage = 'جارٍ رفع الصوت فقط إلى الخادم...';
-          _uploadProgress = 0;
-        });
-      }
-      final transcriptionWatch = Stopwatch()..start();
-      final rows = await _repository.transcribeFile(
-        uploadFile,
+    if (mounted) {
+      setState(() {
+        _busyMessage = extractVideoAudio
+            ? 'جارٍ استخراج الصوت وتقسيم الفيديو إلى أجزاء...'
+            : 'جارٍ تجهيز الصوت وتقسيمه إلى أجزاء...';
+        _uploadProgress = null;
+      });
+    }
+
+    final support = await getApplicationSupportDirectory();
+    final jobDirectory = Directory(p.join(
+      support.path,
+      'transcription_jobs',
+      _stableJobKey(_sourceKey.isEmpty ? source.path : _sourceKey),
+    ));
+    final pipeline = TranscriptionPipeline(
+      store: _transcriptionJobs,
+      splitAudio: (file, directory, seconds) =>
+          AudioExtractor.splitToOpusChunks(
+        file,
+        outputDirectory: directory,
+        chunkSeconds: seconds,
+      ),
+      transcribeChunk: (chunk, mediaId) => _repository.transcribeChunk(
+        chunk.file,
+        chunkIndex: chunk.index,
+        offsetSeconds: chunk.offsetSeconds,
+        mediaId: mediaId,
         onUploadProgress: (progress) {
           if (!mounted) return;
           setState(() {
             _uploadProgress = progress;
-            _busyMessage = progress >= 1
-                ? 'تم رفع الصوت، جارٍ تفريغه بواسطة Whisper...'
-                : 'جارٍ رفع الصوت... ${(progress * 100).round()}%';
+            _busyMessage =
+                'رفع الجزء ${chunk.index + 1}... ${(progress * 100).round()}%';
           });
         },
-      );
-      transcriptionWatch.stop();
-      debugPrint(
-        'transcription_request_completed elapsed_ms=${transcriptionWatch.elapsedMilliseconds} segments=${rows.length} upload_bytes=${await uploadFile.length()}',
-      );
+      ),
+    );
+
+    final sourceKey = _sourceKey.isEmpty ? source.path : _sourceKey;
+    final rows = await pipeline.run(
+      source: sourceKey,
+      sourceFile: source,
+      jobDirectory: jobDirectory,
+      chunkSeconds: 600,
+      isCancelled: () => _cancelRequested,
+      onProgress: (completed, total) {
+        if (!mounted) return;
+        setState(() {
+          _uploadProgress = total == 0 ? 1 : completed / total;
+          _busyMessage = _cancelRequested
+              ? 'جارٍ إيقاف المهمة بعد حفظ الجزء الحالي...'
+              : 'اكتمل تفريغ $completed من $total أجزاء';
+        });
+      },
+    );
+
+    final job = await _transcriptionJobs.load(sourceKey);
+    if (job?.status == 'cancelled') {
       if (mounted) {
         setState(() {
-          _busyMessage = 'اكتمل التفريغ، جارٍ تجهيز النص...';
-          _uploadProgress = null;
+          _busyMessage = 'تم إيقاف المهمة مع الاحتفاظ بالتقدم المحفوظ';
+          _segments = rows;
         });
       }
       return rows;
-    } finally {
-      if (extractedAudio != null && await extractedAudio.exists()) {
-        await extractedAudio.delete();
+    }
+
+    if (job?.isComplete == true) {
+      for (final entity in await jobDirectory.list().toList()) {
+        if (entity is File) await entity.delete();
       }
     }
+    if (mounted) {
+      setState(() {
+        _busyMessage = 'اكتمل التفريغ، جارٍ تجهيز النص...';
+        _uploadProgress = null;
+      });
+    }
+    return rows;
   }
 
   Future<void> _transcribeCurrentVideo() async {
@@ -828,6 +872,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   Text(_busyMessage ?? 'جارٍ تنفيذ العملية...'),
                   const SizedBox(height: 10),
                   LinearProgressIndicator(value: _uploadProgress),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _cancelRequested
+                          ? null
+                          : () => setState(() => _cancelRequested = true),
+                      icon: const Icon(Icons.stop_circle_outlined),
+                      label: const Text('إيقاف مع حفظ التقدم'),
+                    ),
+                  ),
                 ],
               ),
             ),
