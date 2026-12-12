@@ -153,15 +153,35 @@ class BackendApi {
         'media_id': mediaId,
         if (language != null && language.isNotEmpty) 'language': language,
       });
-      final response = await client.post(
-        '/api/v1/transcribe-chunk',
-        data: form,
-        onSendProgress: (sent, total) {
-          if (total > 0) {
-            onUploadProgress?.call((sent / total).clamp(0, 1).toDouble());
-          }
-        },
-      );
+      Response<dynamic>? response;
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          response = await client.post(
+            '/api/v1/transcribe-chunk',
+            data: form,
+            onSendProgress: (sent, total) {
+              if (total > 0) {
+                onUploadProgress?.call((sent / total).clamp(0, 1).toDouble());
+              }
+            },
+          );
+          break;
+        } on DioException catch (error) {
+          final code = error.response?.statusCode;
+          final retryable = code == 429 || code == 503 || code == 502;
+          if (!retryable || attempt == 2) rethrow;
+          final header = error.response?.headers.value('retry-after');
+          final retrySeconds = double.tryParse(header ?? '') ??
+              (1 << attempt).toDouble();
+          final bounded = retrySeconds.clamp(1.0, 60.0);
+          await Future<void>.delayed(
+            Duration(milliseconds: (bounded * 1000).round()),
+          );
+        }
+      }
+      if (response == null) {
+        throw Exception('لم تكتمل محاولة تفريغ الجزء الصوتي');
+      }
       return _segments(response.data);
     } catch (error) {
       throw Exception(_serverError(error));
