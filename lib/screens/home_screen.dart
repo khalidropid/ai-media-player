@@ -502,8 +502,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         final sourceSegments = List<MediaSegment>.of(_segments);
         final previousLanguage =
             await _settings.translationLanguage(_sourceKey);
-        final hasExistingTranslations =
-            sourceSegments.any((segment) => segment.translated.trim().isNotEmpty);
         final languageChanged = previousLanguage != _targetLanguage;
         final segmentsForRun = languageChanged
             ? sourceSegments
