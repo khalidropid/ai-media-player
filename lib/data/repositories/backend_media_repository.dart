@@ -10,6 +10,9 @@ class BackendMediaRepository implements MediaRepository {
   final BackendApi _api;
 
   @override
+  String? get lastSourceLanguage => _api.lastSourceLanguage;
+
+  @override
   Future<Map<String, dynamic>> resolveUrl(String url) => _api.resolveUrl(url);
 
   @override
@@ -42,9 +45,10 @@ class BackendMediaRepository implements MediaRepository {
   @override
   Future<List<MediaSegment>> translate(
     List<MediaSegment> segments,
-    String language,
-  ) =>
-      _api.translate(segments, language);
+    String language, {
+    String? sourceLanguage,
+  }) =>
+      _api.translate(segments, language, sourceLanguage: sourceLanguage);
 
   @override
   Future<Map<String, dynamic>> askVideo({
