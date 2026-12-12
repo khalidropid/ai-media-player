@@ -13,5 +13,15 @@ void main() {
       expect(await store.translationLanguage('/media/lesson.mp4'), 'Arabic');
       expect(await store.translationLanguage('/media/another.mp4'), isNull);
     });
+    test('persists detected source language per media source', () async {
+      final store = SettingsStore();
+      expect(await store.sourceLanguage('/media/lesson.mp4'), isNull);
+      await store.saveSourceLanguage(
+        source: '/media/lesson.mp4',
+        language: 'en',
+      );
+      expect(await store.sourceLanguage('/media/lesson.mp4'), 'en');
+      expect(await store.sourceLanguage('/media/another.mp4'), isNull);
+    });
   });
 }
