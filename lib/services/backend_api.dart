@@ -191,6 +191,7 @@ class BackendApi {
   }
 
   List<MediaSegment> _segments(dynamic raw) {
+    lastSourceLanguage = null;
     final payload = _payload(raw);
     if (payload is Map) {
       final detected = payload['source_lang']?.toString().trim();
