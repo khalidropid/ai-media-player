@@ -11,6 +11,8 @@ class BackendApi {
 
   final SettingsStore settings;
 
+  String? lastSourceLanguage;
+
   Future<Dio> _client() async {
     final base = await settings.baseUrl();
     final key = await settings.apiKey();
@@ -190,6 +192,12 @@ class BackendApi {
 
   List<MediaSegment> _segments(dynamic raw) {
     final payload = _payload(raw);
+    if (payload is Map) {
+      final detected = payload['source_lang']?.toString().trim();
+      if (detected != null && detected.isNotEmpty) {
+        lastSourceLanguage = detected;
+      }
+    }
     dynamic rows = payload is Map
         ? (payload['segments'] ?? payload['transcript'] ?? payload['items'])
         : payload;
@@ -204,8 +212,9 @@ class BackendApi {
 
   Future<List<MediaSegment>> translate(
     List<MediaSegment> segments,
-    String language,
-  ) async {
+    String language, {
+    String? sourceLanguage,
+  }) async {
     try {
       final client = await _client();
       final response = await client.post(
@@ -213,6 +222,8 @@ class BackendApi {
         data: {
           'segments': segments.map((segment) => segment.toJson()).toList(),
           'target_lang': language,
+          if (sourceLanguage != null && sourceLanguage.isNotEmpty)
+            'source_lang': sourceLanguage,
         },
       );
       final payload = _payload(response.data);
