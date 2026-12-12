@@ -78,8 +78,7 @@ class TranscriptionJobStore {
       final existing = _fromRow(rows.first);
       if (existing.sourcePath == sourcePath &&
           existing.sourceSize == sourceSize &&
-          existing.chunkSeconds == chunkSeconds &&
-          !existing.isComplete) {
+          existing.chunkSeconds == chunkSeconds) {
         await setStatus(source, 'processing');
         return (await load(source))!;
       }
