@@ -54,6 +54,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String _title = 'لم يتم اختيار وسائط';
   String _sourceKey = '';
   String _targetLanguage = 'Arabic';
+  String? _sourceLanguage;
   String _streamUrl = '';
   bool _downloading = false;
   double? _downloadProgress;
@@ -160,6 +161,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _sourceKey = source;
           _title = title;
           _segments = cached ?? [];
+          _sourceLanguage = null;
         });
       });
 
@@ -315,6 +317,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         final source = _url.text.trim();
         if (source.isEmpty) throw Exception('أدخل الرابط أولاً');
         final rows = await _repository.transcribeUrl(source);
+        _sourceLanguage = _repository.lastSourceLanguage;
         final title = _title == 'لم يتم اختيار وسائط'
             ? 'تفريغ من رابط الإنترنت'
             : _title;
@@ -398,6 +401,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
 
     final sourceKey = _sourceKey.isEmpty ? source.path : _sourceKey;
+    _sourceLanguage = null;
     final rows = await pipeline.run(
       source: sourceKey,
       sourceFile: source,
@@ -415,6 +419,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       },
     );
 
+    _sourceLanguage ??= _repository.lastSourceLanguage;
     final job = await _transcriptionJobs.load(sourceKey);
     if (job?.status == 'cancelled') {
       if (mounted) {
@@ -519,7 +524,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           final translated = await TranslationBatchRunner.translate(
             segments: segmentsForRun,
             translateBatch: (batch) =>
-                _repository.translate(batch, _targetLanguage),
+                _repository.translate(
+                  batch,
+                  _targetLanguage,
+                  sourceLanguage: _sourceLanguage,
+                ),
             batchSize: 10,
             maxConcurrency: 1,
             onProgress: (completed, total, partialResults) async {
