@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 
 import '../models/media_segment.dart';
+import '../models/translation_rate_limit_exception.dart';
 import 'settings_store.dart';
 
 class BackendApi {
@@ -184,6 +185,28 @@ class BackendApi {
             .toString();
         return original.copyWith(translated: translated);
       }).toList();
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 429) {
+        final header = error.response?.headers.value('retry-after');
+        final detail = error.response?.data is Map
+            ? (error.response?.data['detail'] ?? '').toString()
+            : '';
+        final match = RegExp(
+          r'(?:retry after|try again in)\s*(\d+(?:\.\d+)?)\s*s',
+          caseSensitive: false,
+        ).firstMatch(detail);
+        final seconds = double.tryParse(header ?? '') ??
+            double.tryParse(match?.group(1) ?? '') ??
+            5.0;
+        final boundedSeconds = seconds.clamp(0.5, 60.0);
+        throw TranslationRateLimitException(
+          retryAfter: Duration(
+            milliseconds: (boundedSeconds * 1000).round(),
+          ),
+          message: detail.isEmpty ? 'بلغ الخادم حد طلبات الترجمة مؤقتاً' : detail,
+        );
+      }
+      throw Exception(_serverError(error));
     } catch (error) {
       throw Exception(_serverError(error));
     }

@@ -451,14 +451,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             segments: sourceSegments,
             translateBatch: (batch) =>
                 _repository.translate(batch, _targetLanguage),
-            batchSize: 30,
-            maxConcurrency: 2,
-            onProgress: (completed, total, partialResults) {
+            batchSize: 10,
+            maxConcurrency: 1,
+            onProgress: (completed, total, partialResults) async {
               if (!mounted) return;
               setState(() {
                 _segments = partialResults;
                 _busyMessage = 'جارٍ ترجمة المقاطع... $completed/$total';
-                _uploadProgress = completed / total;
+                _uploadProgress = total == 0 ? 1 : completed / total;
+              });
+              // Persist every completed batch so an interrupted run resumes
+              // from the first untranslated segment instead of starting over.
+              await _saveCurrentTranscript();
+            },
+            onRetryWait: (wait, attempt) {
+              if (!mounted) return;
+              setState(() {
+                _busyMessage =
+                    'بلغنا حد Groq مؤقتاً؛ إعادة المحاولة بعد ${wait.inSeconds} ثانية (محاولة $attempt)...';
               });
             },
           );
