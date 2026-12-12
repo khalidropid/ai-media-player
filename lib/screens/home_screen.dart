@@ -62,6 +62,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String? _busyMessage;
   double? _uploadProgress;
   bool _cancelRequested = false;
+  int _selectedTab = 0;
+  bool _assistantLoading = false;
+  String? _assistantLoadedFor;
+  List<Map<String, dynamic>> _assistantMessages = [];
 
   static const _languages = <String, String>{
     'Arabic': 'العربية',
@@ -576,40 +580,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       });
 
 
+  String get _conversationKey =>
+      _sourceKey.trim().isEmpty ? 'title:$_title' : _sourceKey.trim();
+
+  Future<void> _loadAssistantMessages() async {
+    if (_segments.isEmpty) return;
+    final key = _conversationKey;
+    if (_assistantLoadedFor == key || _assistantLoading) return;
+    setState(() => _assistantLoading = true);
+    try {
+      final messages = await _askVideoConversations.load(key);
+      if (!mounted) return;
+      setState(() {
+        _assistantMessages = messages;
+        _assistantLoadedFor = key;
+      });
+    } finally {
+      if (mounted) setState(() => _assistantLoading = false);
+    }
+  }
+
+  Future<void> _selectTab(int index) async {
+    if (index == 3 && _segments.isNotEmpty) {
+      await _loadAssistantMessages();
+    }
+    if (mounted) setState(() => _selectedTab = index);
+  }
+
   Future<void> _askAboutVideo() async {
     if (_segments.isEmpty) {
       setState(() => _error = 'فرّغ صوت الفيديو أولاً حتى أتمكن من الإجابة من محتواه.');
       return;
     }
-    final conversationKey =
-        _sourceKey.trim().isEmpty ? 'title:$_title' : _sourceKey.trim();
-    final savedMessages = await _askVideoConversations.load(conversationKey);
-    if (!mounted) return;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetContext) => AskVideoSheet(
-        title: _title,
-        initialMessages: savedMessages,
-        onMessagesChanged: (messages) =>
-            _askVideoConversations.save(
-          source: conversationKey,
-          title: _title,
-          messages: messages,
-        ),
-        onAsk: (question, history) => _repository.askVideo(
-          mediaId: _sourceKey.isEmpty ? _title : _sourceKey,
-          question: question,
-          segments: List<MediaSegment>.unmodifiable(_segments),
-          history: history,
-        ),
-        onSeek: (seconds) {
-          _player.seek(Duration(milliseconds: (seconds * 1000).round()));
-        },
-      ),
-    );
+    await _loadAssistantMessages();
+    if (mounted) setState(() => _selectedTab = 3);
   }
 
   Future<void> _saveCurrentTranscript() async {
@@ -735,324 +739,485 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return '${two(d.inMinutes)}:${two(d.inSeconds.remainder(60))}';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final query = _search.text.trim().toLowerCase();
-    final filtered = _segments
-        .where((segment) =>
-            '${segment.original} ${segment.translated}'.toLowerCase().contains(query))
-        .toList();
-    final active = _activeSegment;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('AI Media Player'),
-        actions: [
-          IconButton(
-            tooltip: 'الوسائط المحفوظة دون إنترنت',
-            onPressed: _showOfflineMedia,
-            icon: const Icon(Icons.offline_pin),
-          ),
-          IconButton(
-            tooltip: 'التفريغات المحفوظة',
-            onPressed: _showHistory,
-            icon: const Icon(Icons.history),
-          ),
-          IconButton(
-            tooltip: 'الإعدادات',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => SettingsScreen(store: _settings),
-              ),
-            ),
-            icon: const Icon(Icons.settings),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(
-            _title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 10),
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Video(
-                    controller: _video,
-                    controls: MaterialVideoControls,
-                  ),
-                  if (active != null &&
-                      (_showOriginal || _showTranslated))
-                    Positioned(
-                      left: 12,
-                      right: 12,
-                      bottom: 54,
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: .78),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (_showOriginal)
-                                  Text(
-                                    active.original,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                if (_showTranslated &&
-                                    active.translated.isNotEmpty) ...[
-                                  if (_showOriginal) const SizedBox(height: 5),
-                                  Text(
-                                    active.translated,
-                                    textAlign: TextAlign.center,
-                                    textDirection: TextDirection.rtl,
-                                    style: const TextStyle(
-                                      color: Color(0xFFB8D9FF),
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+  Widget _buildHomeTab(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Theme.of(context).colorScheme.primaryContainer,
+                Theme.of(context).colorScheme.surface,
+              ],
             ),
           ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _url,
-            keyboardType: TextInputType.url,
-            textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(
-              labelText: 'رابط الفيديو أو الصوت',
-              hintText: 'https://...',
-              border: OutlineInputBorder(),
-              prefixIcon: Icon(Icons.link),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              FilledButton.icon(
-                onPressed: _busy ? null : _resolve,
-                icon: const Icon(Icons.play_circle_outline),
-                label: const Text('فتح الرابط'),
-              ),
+              const Text('YOUR MEDIA, REIMAGINED',
+                  style: TextStyle(fontSize: 11, letterSpacing: 1.6,
+                      fontWeight: FontWeight.w700)),
+              const SizedBox(height: 10),
+              Text('شاهد. افهم. تعلّم.',
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Text(_title,
+                  maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium),
+              const SizedBox(height: 18),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                FilledButton.icon(
+                  onPressed: _busy ? null : _openLocalMedia,
+                  icon: const Icon(Icons.video_library_outlined),
+                  label: const Text('فتح ملف'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _showHistory,
+                  icon: const Icon(Icons.history),
+                  label: const Text('المكتبة'),
+                ),
+              ]),
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+        Text('افتح من الإنترنت',
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _url,
+          keyboardType: TextInputType.url,
+          textDirection: TextDirection.ltr,
+          decoration: const InputDecoration(
+            hintText: 'https://...',
+            labelText: 'رابط فيديو أو صوت',
+            prefixIcon: Icon(Icons.link),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: _busy ? null : _resolve,
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('فتح وتشغيل'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filledTonal(
+            tooltip: 'تفريغ الرابط',
+            onPressed: _busy ? null : _transcribeOnline,
+            icon: const Icon(Icons.subtitles),
+          ),
+        ]),
+        if (_busy || _error != null) ...[
+          const SizedBox(height: 16),
+          if (_busy) Card(child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_busyMessage ?? 'جارٍ تنفيذ العملية...'),
+                const SizedBox(height: 10),
+                LinearProgressIndicator(value: _uploadProgress),
+                Align(alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    onPressed: _cancelRequested ? null :
+                      () => setState(() => _cancelRequested = true),
+                    icon: const Icon(Icons.stop_circle_outlined),
+                    label: const Text('إيقاف مع حفظ التقدم'),
+                  ),
+                ),
+              ],
+            ),
+          )),
+          if (_error != null)
+            Card(child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Text(_error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            )),
+        ],
+        const SizedBox(height: 22),
+        Row(children: [
+          Expanded(child: Text('متابعة المشاهدة',
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.bold))),
+          TextButton(onPressed: _showOfflineMedia,
+              child: const Text('دون إنترنت')),
+        ]),
+        Card(
+          child: ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.play_arrow_rounded)),
+            title: Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(_segments.isEmpty
+                ? 'افتح وسائط للبدء'
+                : '${_segments.length} مقطع نصي محفوظ'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _selectTab(1),
+          ),
+        ),
+        if (_segments.isNotEmpty)
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.auto_awesome)),
+              title: const Text('تابع مع مساعد الفيديو'),
+              subtitle: const Text('اسأل عن الأفكار والمعلومات داخل المحتوى'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _askAboutVideo,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPlayerTab(BuildContext context) {
+    final active = _activeSegment;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(_title, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 14),
+        AspectRatio(
+          aspectRatio: 16 / 9,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(fit: StackFit.expand, children: [
+              Video(controller: _video, controls: MaterialVideoControls),
+              if (active != null && (_showOriginal || _showTranslated))
+                Positioned(left: 12, right: 12, bottom: 54,
+                  child: IgnorePointer(child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: .78),
+                      borderRadius: BorderRadius.circular(12)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        if (_showOriginal)
+                          Text(active.original, textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white,
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                        if (_showTranslated && active.translated.isNotEmpty) ...[
+                          if (_showOriginal) const SizedBox(height: 5),
+                          Text(active.translated, textAlign: TextAlign.center,
+                              textDirection: TextDirection.rtl,
+                              style: const TextStyle(color: Color(0xFFB8D9FF),
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                        ],
+                      ]),
+                    ),
+                  )),
+                ),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(child: Column(children: [
+          ListTile(
+            leading: const Icon(Icons.closed_caption),
+            title: const Text('التفريغ والترجمة'),
+            subtitle: Text(_segments.isEmpty
+                ? 'لم يُنشأ نص بعد'
+                : '${_segments.length} مقطع'),
+            trailing: IconButton(
+              onPressed: _segments.isEmpty ? null : () => _selectTab(2),
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ),
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Wrap(spacing: 8, runSpacing: 8, children: [
               OutlinedButton.icon(
                 onPressed: _busy ? null : _openLocalMedia,
-                icon: const Icon(Icons.video_library_outlined),
+                icon: const Icon(Icons.folder_open),
                 label: const Text('فتح ملف'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _transcribeOnline,
-                icon: const Icon(Icons.closed_caption),
-                label: const Text('تفريغ الرابط'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _pickAndTranscribe,
-                icon: const Icon(Icons.audio_file),
-                label: const Text('تفريغ ملف صوتي'),
               ),
               if (_isLocalVideo)
                 FilledButton.icon(
                   onPressed: _busy ? null : _transcribeCurrentVideo,
-                  icon: const Icon(Icons.subtitles_outlined),
+                  icon: const Icon(Icons.graphic_eq),
                   label: const Text('تفريغ صوت الفيديو'),
                 ),
-            ],
+              if (_streamUrl.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: _busy || _downloading ? null : _downloadCurrentMedia,
+                  icon: const Icon(Icons.download_for_offline_outlined),
+                  label: Text(_downloading ? 'جارٍ الحفظ' : 'حفظ دون إنترنت'),
+                ),
+              if (_segments.isNotEmpty)
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _translate,
+                  icon: const Icon(Icons.translate),
+                  label: const Text('ترجمة المقاطع'),
+                ),
+            ]),
           ),
-          if (_streamUrl.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _busy || _downloading ? null : _downloadCurrentMedia,
-              icon: const Icon(Icons.download_for_offline_outlined),
-              label: Text(_downloading
-                  ? 'جارٍ الحفظ دون إنترنت'
-                  : 'حفظ الوسائط دون إنترنت'),
-            ),
-            if (_downloadProgress != null)
-              LinearProgressIndicator(value: _downloadProgress),
-          ],
-          if (_busy)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  Text(_busyMessage ?? 'جارٍ تنفيذ العملية...'),
-                  const SizedBox(height: 10),
-                  LinearProgressIndicator(value: _uploadProgress),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: _cancelRequested
-                          ? null
-                          : () => setState(() => _cancelRequested = true),
-                      icon: const Icon(Icons.stop_circle_outlined),
-                      label: const Text('إيقاف مع حفظ التقدم'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                _error!,
-                style: const TextStyle(color: Colors.redAccent),
-              ),
-            ),
-          const Divider(height: 28),
-          Row(
+        ])),
+        if (_busy)
+          Padding(padding: const EdgeInsets.only(top: 12), child: Column(
             children: [
-              Expanded(
-                child: Text(
-                  'النص والتفريغ (${_segments.length})',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              IconButton(
-                onPressed: _segments.isEmpty || _busy ? null : _translate,
-                tooltip: 'ترجمة النص',
-                icon: const Icon(Icons.translate),
-              ),
-              PopupMenuButton<String>(
-                enabled: _segments.isNotEmpty && !_busy,
-                tooltip: 'تصدير ومشاركة',
-                onSelected: _export,
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'srt', child: Text('مشاركة SRT')),
-                  PopupMenuItem(value: 'vtt', child: Text('مشاركة VTT')),
-                  PopupMenuItem(value: 'txt', child: Text('مشاركة TXT')),
-                ],
+              Text(_busyMessage ?? 'جارٍ التنفيذ'),
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: _uploadProgress),
+              TextButton.icon(
+                onPressed: _cancelRequested ? null :
+                  () => setState(() => _cancelRequested = true),
+                icon: const Icon(Icons.stop_circle_outlined),
+                label: const Text('إيقاف مع حفظ التقدم'),
               ),
             ],
+          )),
+        if (_error != null)
+          Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text(_error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      ],
+    );
+  }
+
+  Widget _buildTranscriptTab(BuildContext context) {
+    final query = _search.text.trim().toLowerCase();
+    final filtered = _segments.where((segment) =>
+      '${segment.original} ${segment.translated}'.toLowerCase().contains(query)
+    ).toList();
+    final active = _activeSegment;
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(children: [
+          Row(children: [
+            Expanded(child: Text('النص المتزامن',
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.bold))),
+            Text('${_segments.length} مقطع'),
+          ]),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'ابحث في النص الأصلي أو الترجمة',
+            ),
           ),
-          if (_segments.isNotEmpty) ...[
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _busy ? null : _askAboutVideo,
-                icon: const Icon(Icons.auto_awesome),
-                label: const Text('اسأل عن هذا الفيديو'),
-              ),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: DropdownButtonFormField<String>(
               initialValue: _targetLanguage,
-              decoration: const InputDecoration(
-                labelText: 'لغة الترجمة',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-              items: _languages.entries
-                  .map(
-                    (entry) => DropdownMenuItem(
-                      value: entry.key,
-                      child: Text(entry.value),
-                    ),
-                  )
-                  .toList(),
-              onChanged: _busy
-                  ? null
-                  : (value) {
-                      if (value != null) {
-                        setState(() => _targetLanguage = value);
-                      }
-                    },
+              decoration: const InputDecoration(labelText: 'لغة الترجمة'),
+              items: _languages.entries.map((entry) => DropdownMenuItem(
+                value: entry.key, child: Text(entry.value))).toList(),
+              onChanged: _busy ? null : (value) {
+                if (value != null) setState(() => _targetLanguage = value);
+              },
+            )),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(
+              tooltip: 'ترجمة',
+              onPressed: _segments.isEmpty || _busy ? null : _translate,
+              icon: const Icon(Icons.translate),
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                FilterChip(
-                  selected: _showOriginal,
-                  label: const Text('النص الأصلي'),
-                  onSelected: (value) =>
-                      setState(() => _showOriginal = value),
-                ),
-                FilterChip(
-                  selected: _showTranslated,
-                  label: const Text('الترجمة'),
-                  onSelected: (value) =>
-                      setState(() => _showTranslated = value),
-                ),
+            PopupMenuButton<String>(
+              enabled: _segments.isNotEmpty && !_busy,
+              tooltip: 'تصدير',
+              onSelected: _export,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'srt', child: Text('SRT')),
+                PopupMenuItem(value: 'vtt', child: Text('VTT')),
+                PopupMenuItem(value: 'txt', child: Text('TXT')),
               ],
-            ),
-            TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'ابحث في النص الأصلي أو الترجمة...',
+              child: const Padding(
+                padding: EdgeInsets.all(10),
+                child: Icon(Icons.ios_share),
               ),
             ),
-            const SizedBox(height: 8),
-            if (filtered.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(20),
-                child: Center(child: Text('لا توجد نتائج مطابقة')),
-              ),
-            ...filtered.map((segment) {
-              final isActive = active?.id == segment.id;
-              return Card(
-                color: isActive
-                    ? Theme.of(context).colorScheme.primaryContainer
-                    : null,
-                child: ListTile(
-                  onTap: () => _seekTo(segment),
-                  leading: Text(_time(segment.start)),
-                  title: _showOriginal ? Text(segment.original) : null,
-                  subtitle: _showTranslated && segment.translated.isNotEmpty
-                      ? Text(
-                          segment.translated,
-                          textDirection: TextDirection.rtl,
-                        )
-                      : null,
-                  trailing: isActive
-                      ? const Icon(Icons.volume_up, size: 18)
-                      : const Icon(Icons.play_arrow, size: 18),
-                ),
-              );
-            }),
-          ] else
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
-              child: Text(
-                'افتح ملفاً أو رابطاً، ثم ابدأ التفريغ لإنشاء نص متزامن مع الوسائط.',
-                textAlign: TextAlign.center,
-              ),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            FilterChip(
+              selected: _showOriginal,
+              label: const Text('الأصلي'),
+              onSelected: (value) => setState(() => _showOriginal = value),
             ),
+            FilterChip(
+              selected: _showTranslated,
+              label: const Text('الترجمة'),
+              onSelected: (value) => setState(() => _showTranslated = value),
+            ),
+          ]),
+          if (_busy) ...[
+            Text(_busyMessage ?? 'جارٍ التنفيذ'),
+            LinearProgressIndicator(value: _uploadProgress),
+          ],
+          if (_error != null)
+            Align(alignment: AlignmentDirectional.centerStart,
+              child: Text(_error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error))),
+        ]),
+      ),
+      const Divider(height: 1),
+      Expanded(
+        child: _segments.isEmpty
+          ? const Center(child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('افتح وسائط ثم ابدأ التفريغ لإنشاء نص متزامن.',
+                  textAlign: TextAlign.center),
+            ))
+          : filtered.isEmpty
+            ? const Center(child: Text('لا توجد نتائج مطابقة'))
+            : ListView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                itemCount: filtered.length,
+                itemBuilder: (context, index) {
+                  final segment = filtered[index];
+                  final isActive = active?.id == segment.id;
+                  return Card(
+                    color: isActive
+                        ? Theme.of(context).colorScheme.primaryContainer
+                        : null,
+                    child: ListTile(
+                      onTap: () => _seekTo(segment),
+                      leading: Text(_time(segment.start),
+                          style: Theme.of(context).textTheme.labelMedium),
+                      title: _showOriginal ? Text(segment.original) : null,
+                      subtitle: _showTranslated && segment.translated.isNotEmpty
+                          ? Text(segment.translated, textDirection: TextDirection.rtl)
+                          : null,
+                      trailing: Icon(isActive ? Icons.graphic_eq : Icons.play_arrow),
+                    ),
+                  );
+                },
+              ),
+      ),
+    ]);
+  }
+
+  Widget _buildAssistantTab(BuildContext context) {
+    if (_segments.isEmpty) {
+      return Center(child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.auto_awesome, size: 52),
+          const SizedBox(height: 14),
+          Text('مساعد الفيديو', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          const Text('أنشئ تفريغاً أولاً حتى يتمكن المساعد من الإجابة اعتماداً على محتوى الفيديو.',
+              textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () => _selectTab(1),
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('الانتقال إلى المشغّل'),
+          ),
+        ]),
+      ));
+    }
+    if (_assistantLoading || _assistantLoadedFor != _conversationKey) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const CircularProgressIndicator(),
+        const SizedBox(height: 12),
+        const Text('جارٍ تحميل المحادثة...'),
+      ]));
+    }
+    return AskVideoSheet(
+      key: ValueKey(_conversationKey),
+      fullScreen: true,
+      title: _title,
+      initialMessages: _assistantMessages,
+      onClose: () => _selectTab(0),
+      onMessagesChanged: (messages) async {
+        await _askVideoConversations.save(
+          source: _conversationKey,
+          title: _title,
+          messages: messages,
+        );
+        if (mounted) setState(() => _assistantMessages = messages);
+      },
+      onAsk: (question, history) => _repository.askVideo(
+        mediaId: _sourceKey.isEmpty ? _title : _sourceKey,
+        question: question,
+        segments: List<MediaSegment>.unmodifiable(_segments),
+        history: history,
+      ),
+      onSeek: (seconds) {
+        _player.seek(Duration(milliseconds: (seconds * 1000).round()));
+        setState(() => _selectedTab = 1);
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const titles = ['AI Media Player', 'المشغّل', 'النص والترجمة', 'مساعد الفيديو'];
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(titles[_selectedTab]),
+        actions: [
+          if (_selectedTab == 0) ...[
+            IconButton(
+              tooltip: 'الوسائط المحفوظة دون إنترنت',
+              onPressed: _showOfflineMedia,
+              icon: const Icon(Icons.offline_pin),
+            ),
+            IconButton(
+              tooltip: 'التفريغات المحفوظة',
+              onPressed: _showHistory,
+              icon: const Icon(Icons.history),
+            ),
+          ],
+          IconButton(
+            tooltip: 'الإعدادات',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => SettingsScreen(store: _settings)),
+            ),
+            icon: const Icon(Icons.settings_outlined),
+          ),
+        ],
+      ),
+      body: IndexedStack(
+        index: _selectedTab,
+        children: [
+          _buildHomeTab(context),
+          _buildPlayerTab(context),
+          _buildTranscriptTab(context),
+          _buildAssistantTab(context),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedTab,
+        onDestinationSelected: _selectTab,
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'الرئيسية',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.play_circle_outline),
+            selectedIcon: Icon(Icons.play_circle_fill),
+            label: 'المشغّل',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.subtitles_outlined),
+            selectedIcon: Icon(Icons.subtitles),
+            label: 'النص',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.auto_awesome_outlined),
+            selectedIcon: Icon(Icons.auto_awesome),
+            label: 'المساعد',
+          ),
         ],
       ),
     );
