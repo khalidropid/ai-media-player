@@ -24,6 +24,22 @@ class BackendMediaRepository implements MediaRepository {
       _api.transcribeFile(file, onUploadProgress: onUploadProgress);
 
   @override
+  Future<List<MediaSegment>> transcribeChunk(
+    File file, {
+    required int chunkIndex,
+    required double offsetSeconds,
+    required String mediaId,
+    void Function(double progress)? onUploadProgress,
+  }) =>
+      _api.transcribeChunk(
+        file,
+        chunkIndex: chunkIndex,
+        offsetSeconds: offsetSeconds,
+        mediaId: mediaId,
+        onUploadProgress: onUploadProgress,
+      );
+
+  @override
   Future<List<MediaSegment>> translate(
     List<MediaSegment> segments,
     String language,
