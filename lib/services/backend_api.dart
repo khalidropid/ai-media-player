@@ -133,6 +133,41 @@ class BackendApi {
     }
   }
 
+  Future<List<MediaSegment>> transcribeChunk(
+    File file, {
+    required int chunkIndex,
+    required double offsetSeconds,
+    required String mediaId,
+    String? language,
+    void Function(double progress)? onUploadProgress,
+  }) async {
+    try {
+      final client = await _client();
+      final form = FormData.fromMap({
+        'file': await MultipartFile.fromFile(
+          file.path,
+          filename: file.uri.pathSegments.last,
+        ),
+        'chunk_index': chunkIndex,
+        'offset_seconds': offsetSeconds,
+        'media_id': mediaId,
+        if (language != null && language.isNotEmpty) 'language': language,
+      });
+      final response = await client.post(
+        '/api/v1/transcribe-chunk',
+        data: form,
+        onSendProgress: (sent, total) {
+          if (total > 0) {
+            onUploadProgress?.call((sent / total).clamp(0, 1).toDouble());
+          }
+        },
+      );
+      return _segments(response.data);
+    } catch (error) {
+      throw Exception(_serverError(error));
+    }
+  }
+
   List<MediaSegment> _segments(dynamic raw) {
     final payload = _payload(raw);
     dynamic rows = payload is Map
