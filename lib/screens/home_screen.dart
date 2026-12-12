@@ -325,6 +325,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         if (source.isEmpty) throw Exception('أدخل الرابط أولاً');
         final rows = await _repository.transcribeUrl(source);
         _sourceLanguage = _repository.lastSourceLanguage;
+        if (_sourceLanguage != null) {
+          await _settings.saveSourceLanguage(
+            source: source,
+            language: _sourceLanguage!,
+          );
+        }
         final title = _title == 'لم يتم اختيار وسائط'
             ? 'تفريغ من رابط الإنترنت'
             : _title;
@@ -391,24 +397,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         outputDirectory: directory,
         chunkSeconds: seconds,
       ),
-      transcribeChunk: (chunk, mediaId) => _repository.transcribeChunk(
-        chunk.file,
-        chunkIndex: chunk.index,
-        offsetSeconds: chunk.offsetSeconds,
-        mediaId: mediaId,
-        onUploadProgress: (progress) {
-          if (!mounted) return;
-          setState(() {
-            _uploadProgress = progress;
-            _busyMessage =
-                'رفع الجزء ${chunk.index + 1}... ${(progress * 100).round()}%';
-          });
-        },
-      ),
+      transcribeChunk: (chunk, mediaId) async {
+        final rows = await _repository.transcribeChunk(
+          chunk.file,
+          chunkIndex: chunk.index,
+          offsetSeconds: chunk.offsetSeconds,
+          mediaId: mediaId,
+          onUploadProgress: (progress) {
+            if (!mounted) return;
+            setState(() {
+              _uploadProgress = progress;
+              _busyMessage =
+                  'رفع الجزء ${chunk.index + 1}... ${(progress * 100).round()}%';
+            });
+          },
+        );
+        final detected = _repository.lastSourceLanguage;
+        if (detected != null && detected.isNotEmpty) {
+          await _settings.saveSourceLanguage(
+            source: mediaId,
+            language: detected,
+          );
+        }
+        return rows;
+      },
     );
 
     final sourceKey = _sourceKey.isEmpty ? source.path : _sourceKey;
-    _sourceLanguage = null;
+    _sourceLanguage = await _settings.sourceLanguage(sourceKey);
     final rows = await pipeline.run(
       source: sourceKey,
       sourceFile: source,
@@ -426,7 +442,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       },
     );
 
-    _sourceLanguage ??= _repository.lastSourceLanguage;
+    _sourceLanguage ??= await _settings.sourceLanguage(sourceKey) ??
+        _repository.lastSourceLanguage;
     final job = await _transcriptionJobs.load(sourceKey);
     if (job?.status == 'cancelled') {
       if (mounted) {
