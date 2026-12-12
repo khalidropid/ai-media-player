@@ -413,7 +413,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           },
         );
         final detected = _repository.lastSourceLanguage;
-        if (detected != null && detected.isNotEmpty) {
+        final savedLanguage = await _settings.sourceLanguage(mediaId);
+        if ((savedLanguage == null || savedLanguage.isEmpty) &&
+            detected != null && detected.isNotEmpty) {
           await _settings.saveSourceLanguage(
             source: mediaId,
             language: detected,
