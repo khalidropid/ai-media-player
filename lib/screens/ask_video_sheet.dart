@@ -13,6 +13,8 @@ class AskVideoSheet extends StatefulWidget {
     required this.onSeek,
     this.initialMessages = const [],
     this.onMessagesChanged,
+    this.fullScreen = false,
+    this.onClose,
   });
 
   final String title;
@@ -21,6 +23,8 @@ class AskVideoSheet extends StatefulWidget {
   final List<Map<String, dynamic>> initialMessages;
   final Future<void> Function(List<Map<String, dynamic>> messages)?
       onMessagesChanged;
+  final bool fullScreen;
+  final VoidCallback? onClose;
 
   @override
   State<AskVideoSheet> createState() => _AskVideoSheetState();
@@ -139,7 +143,9 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
       child: Padding(
         padding: EdgeInsets.only(bottom: bottom),
         child: SizedBox(
-          height: MediaQuery.of(context).size.height * .78,
+          height: widget.fullScreen
+              ? null
+              : MediaQuery.of(context).size.height * .78,
           child: Column(
             children: [
               Padding(
@@ -167,7 +173,7 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
                     ),
                     IconButton(
                       tooltip: 'إغلاق',
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: widget.onClose ?? () => Navigator.pop(context),
                       icon: const Icon(Icons.close),
                     ),
                   ],
@@ -236,7 +242,9 @@ class _AskVideoSheetState extends State<AskVideoSheet> {
                                 child: OutlinedButton.icon(
                                   onPressed: () {
                                     widget.onSeek(evidence.start);
-                                    Navigator.of(context).pop();
+                                    if (widget.onClose == null) {
+                                      Navigator.of(context).pop();
+                                    }
                                   },
                                   icon: const Icon(Icons.play_arrow, size: 18),
                                   label: Text(

@@ -3,6 +3,7 @@ import 'dart:io';
 import '../../models/media_segment.dart';
 
 abstract interface class MediaRepository {
+  String? get lastSourceLanguage;
   Future<Map<String, dynamic>> resolveUrl(String url);
   Future<List<MediaSegment>> transcribeUrl(String url);
   Future<List<MediaSegment>> transcribeFile(
@@ -18,8 +19,9 @@ abstract interface class MediaRepository {
   });
 Future<List<MediaSegment>> translate(
     List<MediaSegment> segments,
-    String language,
-  );
+    String language, {
+    String? sourceLanguage,
+  });
   Future<Map<String, dynamic>> askVideo({
     required String mediaId,
     required String question,
