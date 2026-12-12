@@ -500,10 +500,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _translate() => _run(() async {
         if (_segments.isEmpty) throw Exception('قم بتفريغ الصوت أولاً');
         final sourceSegments = List<MediaSegment>.of(_segments);
+        final previousLanguage =
+            await _settings.translationLanguage(_sourceKey);
+        final hasExistingTranslations =
+            sourceSegments.any((segment) => segment.translated.trim().isNotEmpty);
+        final languageChanged = previousLanguage != _targetLanguage;
+        final segmentsForRun = languageChanged
+            ? sourceSegments
+                .map((segment) => segment.copyWith(translated: ''))
+                .toList(growable: false)
+            : sourceSegments;
+        // Persist the target before starting so an interrupted run can resume
+        // only the unfinished segments in the same language after app restart.
+        await _settings.saveTranslationLanguage(
+          source: _sourceKey,
+          language: _targetLanguage,
+        );
         final translationWatch = Stopwatch()..start();
         try {
           final translated = await TranslationBatchRunner.translate(
-            segments: sourceSegments,
+            segments: segmentsForRun,
             translateBatch: (batch) =>
                 _repository.translate(batch, _targetLanguage),
             batchSize: 10,
