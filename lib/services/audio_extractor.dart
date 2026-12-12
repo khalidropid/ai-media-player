@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'audio_chunk_cache.dart';
+
 import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_audio/return_code.dart';
 import 'package:path/path.dart' as p;
@@ -60,12 +62,29 @@ class AudioExtractor {
       throw ArgumentError.value(chunkSeconds, 'chunkSeconds', 'Must be >= 60');
     }
     await outputDirectory.create(recursive: true);
-    for (final entity in await outputDirectory.list().toList()) {
-      if (entity is File && p.basename(entity.path).startsWith('chunk_')) {
-        await entity.delete();
-      }
+
+    // Reuse only a complete split whose manifest matches the exact source
+    // file metadata and chunk configuration. This avoids repeating FFmpeg
+    // work when a transcription job is resumed.
+    final cachedFiles = await AudioChunkCache.loadIfValid(
+      source: source,
+      outputDirectory: outputDirectory,
+      chunkSeconds: chunkSeconds,
+    );
+    if (cachedFiles != null) {
+      return List.generate(
+        cachedFiles.length,
+        (index) => AudioChunkFile(
+          index: index,
+          offsetSeconds: (index * chunkSeconds).toDouble(),
+          file: cachedFiles[index],
+        ),
+      );
     }
 
+    // No valid manifest means the previous split may have been interrupted
+    // or the source/configuration changed. Remove stale output before retrying.
+    await AudioChunkCache.clear(outputDirectory);
     final pattern = p.join(outputDirectory.path, 'chunk_%04d.ogg');
     final session = await FFmpegKit.executeWithArguments([
       '-y',
@@ -101,9 +120,18 @@ class AudioExtractor {
 
     for (final file in files) {
       if (await file.length() == 0) {
+        await AudioChunkCache.clear(outputDirectory);
         throw Exception('نتج جزء صوتي فارغ: ${p.basename(file.path)}');
       }
     }
+
+    // Commit the manifest last: it is the completion marker for this split.
+    await AudioChunkCache.save(
+      source: source,
+      outputDirectory: outputDirectory,
+      chunkSeconds: chunkSeconds,
+      chunks: files,
+    );
 
     return List.generate(
       files.length,
