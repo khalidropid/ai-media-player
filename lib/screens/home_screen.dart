@@ -453,12 +453,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         file,
         extractVideoAudio: true,
       );
-      await _cache.save(source: path, title: _title, segments: rows);
       if (!mounted) return;
       setState(() {
         _segments = rows;
         _sourceKey = path;
       });
+      if (_cancelRequested) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم إيقاف التفريغ. يمكنك استئنافه لاحقاً.')),
+        );
+        return;
+      }
+      await _cache.save(source: path, title: _title, segments: rows);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('اكتمل تفريغ صوت الفيديو بنجاح')),
       );
@@ -471,18 +477,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final file = File(result.files.single.path!);
     await _run(() async {
       final title = result.files.single.name;
+      setState(() {
+        _sourceKey = file.path;
+        _title = title;
+      });
       final rows = await _transcribeFileWithProgress(
         file,
         extractVideoAudio: false,
       );
-      await _cache.save(source: file.path, title: title, segments: rows);
-      if (mounted) {
-        setState(() {
-          _sourceKey = file.path;
-          _title = title;
-          _segments = rows;
-        });
+      if (!mounted) return;
+      setState(() => _segments = rows);
+      if (_cancelRequested) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم إيقاف التفريغ. يمكنك استئنافه لاحقاً.')),
+        );
+        return;
       }
+      await _cache.save(source: file.path, title: title, segments: rows);
     });
   }
 
