@@ -175,6 +175,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (!mounted) return;
       setState(() {
         _streamUrl = '';
+        _sourceLanguage = null;
         _sourceKey = file.path;
         _title = result.files.single.name;
         _segments = cached ?? [];
@@ -208,6 +209,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         if (!mounted) return;
         setState(() {
           _streamUrl = '';
+          _sourceLanguage = null;
           _sourceKey = localPath;
           _title = localPath.split(Platform.pathSeparator).last;
           _segments = cached ?? [];
@@ -288,6 +290,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       final cached = await _cache.load(item.source);
                       if (mounted) {
                         setState(() {
+                          _sourceLanguage = null;
                           _sourceKey = item.source;
                           _title = item.title;
                           _streamUrl = '';
@@ -681,6 +684,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       onTap: () {
                         setState(() {
+                          _sourceLanguage = null;
                           _sourceKey = entry.source;
                           _title = entry.title;
                           _segments = entry.segments;
