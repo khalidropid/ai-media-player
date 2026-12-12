@@ -614,17 +614,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _loadAssistantMessages() async {
     if (_segments.isEmpty) return;
     final key = _conversationKey;
-    if (_assistantLoadedFor == key || _assistantLoading) return;
+    if (_assistantLoadedFor == key) return;
     setState(() => _assistantLoading = true);
     try {
       final messages = await _askVideoConversations.load(key);
-      if (!mounted) return;
+      if (!mounted || _conversationKey != key) return;
       setState(() {
         _assistantMessages = messages;
         _assistantLoadedFor = key;
       });
     } finally {
-      if (mounted) setState(() => _assistantLoading = false);
+      if (mounted && _conversationKey == key) {
+        setState(() => _assistantLoading = false);
+      }
     }
   }
 
