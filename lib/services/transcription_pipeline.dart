@@ -63,6 +63,10 @@ class TranscriptionPipeline {
         onProgress?.call(completed, chunks.length);
       }
 
+      if (isCancelled?.call() ?? false) {
+        await store.setStatus(source, 'cancelled');
+        return (await store.load(source))!.segments;
+      }
       await store.setStatus(source, 'completed');
       return (await store.load(source))!.segments;
     } catch (error) {
