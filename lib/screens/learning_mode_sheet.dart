@@ -161,7 +161,7 @@ class _LearningModeSheetState extends State<LearningModeSheet> {
                     ],
                     const SizedBox(height: 14),
                     DropdownButtonFormField<String>(
-                      value: _difficulty,
+                      initialValue: _difficulty,
                       decoration: const InputDecoration(labelText: 'مستوى الشرح'),
                       items: const [
                         DropdownMenuItem(value: 'beginner', child: Text('مبتدئ')),
