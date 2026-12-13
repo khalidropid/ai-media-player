@@ -65,6 +65,26 @@ class BackendMediaRepository implements MediaRepository {
       );
 
   @override
+  Future<Map<String, dynamic>> generateLearning({
+    required String mediaId,
+    required String action,
+    required List<MediaSegment> segments,
+    String? question,
+    String language = 'Arabic',
+    String difficulty = 'beginner',
+    int questionCount = 5,
+  }) =>
+      _api.generateLearning(
+        mediaId: mediaId,
+        action: action,
+        segments: segments,
+        question: question,
+        language: language,
+        difficulty: difficulty,
+        questionCount: questionCount,
+      );
+
+  @override
   Future<String> export(List<MediaSegment> segments, String format) =>
       _api.export(segments, format);
 }
