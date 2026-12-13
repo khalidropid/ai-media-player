@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 /// output from an interrupted split is never treated as reusable.
 class AudioChunkCache {
   static const _manifestName = '.audio_chunks_manifest.json';
-  static final _chunkPattern = RegExp(r'^chunk_\d{4}\.ogg;
+  static final _chunkPattern = RegExp(r'^chunk_\d{4}\.ogg$');
 
   static Future<List<File>?> loadIfValid({
     required File source,
