@@ -28,5 +28,14 @@ Future<List<MediaSegment>> translate(
     required List<MediaSegment> segments,
     required List<Map<String, String>> history,
   });
+  Future<Map<String, dynamic>> generateLearning({
+    required String mediaId,
+    required String action,
+    required List<MediaSegment> segments,
+    String? question,
+    String language = 'Arabic',
+    String difficulty = 'beginner',
+    int questionCount = 5,
+  });
   Future<String> export(List<MediaSegment> segments, String format);
 }
