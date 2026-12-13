@@ -306,6 +306,40 @@ class BackendApi {
     }
   }
 
+  Future<Map<String, dynamic>> generateLearning({
+    required String mediaId,
+    required String action,
+    required List<MediaSegment> segments,
+    String? question,
+    String language = 'Arabic',
+    String difficulty = 'beginner',
+    int questionCount = 5,
+  }) async {
+    try {
+      final client = await _client();
+      final response = await client.post(
+        '/api/v1/learning',
+        data: {
+          'media_id': mediaId,
+          'action': action,
+          'segments': segments.map((segment) => segment.toJson()).toList(),
+          if (question != null && question.trim().isNotEmpty)
+            'question': question.trim(),
+          'language': language,
+          'difficulty': difficulty,
+          'question_count': questionCount,
+        },
+      );
+      final payload = _payload(response.data);
+      if (payload is! Map) {
+        throw Exception('استجابة غير متوقعة من وضع التعلّم');
+      }
+      return Map<String, dynamic>.from(payload);
+    } catch (error) {
+      throw Exception(_serverError(error));
+    }
+  }
+
   Future<String> export(List<MediaSegment> segments, String format) async {
     try {
       final client = await _client();
