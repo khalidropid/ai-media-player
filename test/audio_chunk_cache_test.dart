@@ -87,6 +87,19 @@ void main() {
     );
   });
 
+  test('rejects cache when an unlisted extra chunk exists', () async {
+    File('${output.path}/chunk_0002.ogg').writeAsBytesSync([6, 7]);
+
+    expect(
+      await AudioChunkCache.loadIfValid(
+        source: source,
+        outputDirectory: output,
+        chunkSeconds: 600,
+      ),
+      isNull,
+    );
+  });
+
   test('clears stale chunks and manifest before a fresh split', () async {
     await AudioChunkCache.clear(output);
     expect(await File('${output.path}/chunk_0000.ogg').exists(), isFalse);
