@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 /// output from an interrupted split is never treated as reusable.
 class AudioChunkCache {
   static const _manifestName = '.audio_chunks_manifest.json';
-  static final _chunkPattern = RegExp(r'^chunk_\d{4}\.ogg$');
+  static final _chunkPattern = RegExp(r'^chunk_\\d{4}\\.ogg$');
 
   static Future<List<File>?> loadIfValid({
     required File source,
@@ -20,7 +20,7 @@ class AudioChunkCache {
 
     try {
       final raw = jsonDecode(await manifest.readAsString());
-      if (raw is! Map<String, dynamic>) return null;
+      if (raw is! Map<String, dynamic> || raw['version'] != 1) return null;
 
       final stat = await source.stat();
       if (raw['sourcePath'] != source.absolute.path ||
@@ -32,6 +32,17 @@ class AudioChunkCache {
 
       final entries = raw['chunks'];
       if (entries is! List || entries.isEmpty) return null;
+
+      // The manifest must describe every chunk in the directory. Without this
+      // check, an extra chunk left beside a shorter manifest could be silently
+      // ignored and the caller would receive an incomplete audio sequence.
+      final actualChunkCount = await outputDirectory
+          .list()
+          .where((entity) =>
+              entity is File && _chunkPattern.hasMatch(p.basename(entity.path)))
+          .length;
+      if (actualChunkCount != entries.length) return null;
+
       final files = <File>[];
       for (var index = 0; index < entries.length; index++) {
         final entry = entries[index];
