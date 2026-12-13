@@ -52,6 +52,15 @@ void main() {
     expect(find.text('الشبكات العصبية'), findsOneWidget);
     expect(find.text('النقاط الرئيسية'), findsOneWidget);
     expect(find.text('Neural network'), findsOneWidget);
+
+    // Evidence is rendered below the summary and terms in a scrollable list.
+    // Scroll it into the lazy ListView viewport before asserting it exists.
+    await tester.scrollUntilVisible(
+      find.text('ارجع إلى المصدر في الفيديو'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('ارجع إلى المصدر في الفيديو'), findsOneWidget);
+    expect(find.text('Neural networks learn patterns from data.'), findsOneWidget);
   });
 }
