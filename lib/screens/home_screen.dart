@@ -19,6 +19,7 @@ import '../services/transcription_pipeline.dart';
 import '../services/translation_batch_runner.dart';
 import '../services/ask_video_conversation_store.dart';
 import '../services/settings_store.dart';
+import '../services/subtitle_synchronizer.dart';
 import '../services/transcript_cache.dart';
 import '../services/transcript_export.dart';
 import '../services/share_intent_service.dart';
@@ -772,24 +773,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     translated.dispose();
   }
 
-  MediaSegment? _activeSegmentAt(Duration position) {
-    if (_segments.isEmpty) return null;
-    final seconds = position.inMicroseconds / Duration.microsecondsPerSecond;
-    var low = 0;
-    var high = _segments.length - 1;
-    while (low <= high) {
-      final middle = low + ((high - low) >> 1);
-      final segment = _segments[middle];
-      if (seconds < segment.start) {
-        high = middle - 1;
-      } else if (seconds >= segment.end) {
-        low = middle + 1;
-      } else {
-        return segment;
-      }
-    }
-    return null;
-  }
+  MediaSegment? _activeSegmentAt(Duration position) =>
+      SubtitleSynchronizer.activeSegmentAt(_segments, position);
 
   Future<void> _seekTo(MediaSegment segment) async {
     await _player.seek(
