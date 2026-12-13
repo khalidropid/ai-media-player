@@ -971,7 +971,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     fontSize: 16, fontWeight: FontWeight.w600)),
                           ],
                         ]),
-                      )),
+                      ))),
                   );
                 },
               ),
