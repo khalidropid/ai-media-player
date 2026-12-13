@@ -47,7 +47,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _shareIntent = ShareIntentService();
 
   List<MediaSegment> _segments = [];
-  Duration _position = Duration.zero;
+  final ValueNotifier<Duration> _position = ValueNotifier(Duration.zero);
   bool _busy = false;
   bool _showOriginal = true;
   bool _showTranslated = true;
@@ -85,7 +85,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _player = Player();
     _video = VideoController(_player);
     _positionSubscription = _player.stream.position.listen((position) {
-      if (mounted) setState(() => _position = position);
+      _position.value = position;
     });
     _shareSubscription = _shareIntent.events.listen(
       _handleSharedMedia,
@@ -103,6 +103,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void dispose() {
     _positionSubscription?.cancel();
+    _position.dispose();
     _shareSubscription?.cancel();
     _url.dispose();
     _search.dispose();
@@ -771,10 +772,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     translated.dispose();
   }
 
-  MediaSegment? get _activeSegment {
-    final seconds = _position.inMilliseconds / 1000;
-    for (final segment in _segments) {
-      if (seconds >= segment.start && seconds <= segment.end) return segment;
+  MediaSegment? _activeSegmentAt(Duration position) {
+    if (_segments.isEmpty) return null;
+    final seconds = position.inMicroseconds / Duration.microsecondsPerSecond;
+    var low = 0;
+    var high = _segments.length - 1;
+    while (low <= high) {
+      final middle = low + ((high - low) >> 1);
+      final segment = _segments[middle];
+      if (seconds < segment.start) {
+        high = middle - 1;
+      } else if (seconds >= segment.end) {
+        low = middle + 1;
+      } else {
+        return segment;
+      }
     }
     return null;
   }
@@ -933,7 +945,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _buildPlayerTab(BuildContext context) {
-    final active = _activeSegment;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -947,31 +958,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             borderRadius: BorderRadius.circular(22),
             child: Stack(fit: StackFit.expand, children: [
               Video(controller: _video, controls: MaterialVideoControls),
-              if (active != null && (_showOriginal || _showTranslated))
-                Positioned(left: 12, right: 12, bottom: 54,
-                  child: IgnorePointer(child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: .78),
-                      borderRadius: BorderRadius.circular(12)),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        if (_showOriginal)
-                          Text(active.original, textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white,
-                                  fontSize: 16, fontWeight: FontWeight.w600)),
-                        if (_showTranslated && active.translated.isNotEmpty) ...[
-                          if (_showOriginal) const SizedBox(height: 5),
-                          Text(active.translated, textAlign: TextAlign.center,
-                              textDirection: TextDirection.rtl,
-                              style: const TextStyle(color: Color(0xFFB8D9FF),
-                                  fontSize: 16, fontWeight: FontWeight.w600)),
-                        ],
-                      ]),
-                    ),
-                  )),
-                ),
+              ValueListenableBuilder<Duration>(
+                valueListenable: _position,
+                builder: (context, position, _) {
+                  final active = _activeSegmentAt(position);
+                  if (active == null || (!_showOriginal && !_showTranslated)) {
+                    return const SizedBox.shrink();
+                  }
+                  return Positioned(left: 12, right: 12, bottom: 54,
+                    child: IgnorePointer(child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: .78),
+                        borderRadius: BorderRadius.circular(12)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          if (_showOriginal)
+                            Text(active.original, textAlign: TextAlign.center,
+                                style: const TextStyle(color: Colors.white,
+                                    fontSize: 16, fontWeight: FontWeight.w600)),
+                          if (_showTranslated && active.translated.isNotEmpty) ...[
+                            if (_showOriginal) const SizedBox(height: 5),
+                            Text(active.translated, textAlign: TextAlign.center,
+                                textDirection: TextDirection.rtl,
+                                style: const TextStyle(color: Color(0xFFB8D9FF),
+                                    fontSize: 16, fontWeight: FontWeight.w600)),
+                          ],
+                        ]),
+                      )),
+                  );
+                },
+              ),
             ]),
           ),
         ),
@@ -1045,7 +1063,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final filtered = _segments.where((segment) =>
       '${segment.original} ${segment.translated}'.toLowerCase().contains(query)
     ).toList();
-    final active = _activeSegment;
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -1130,36 +1147,42 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ))
           : filtered.isEmpty
             ? const Center(child: Text('لا توجد نتائج مطابقة'))
-            : ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                itemCount: filtered.length,
-                itemBuilder: (context, index) {
-                  final segment = filtered[index];
-                  final isActive = active?.id == segment.id;
-                  return Card(
-                    color: isActive
-                        ? Theme.of(context).colorScheme.primaryContainer
-                        : null,
-                    child: ListTile(
-                      onTap: () => _seekTo(segment),
-                      leading: Text(_time(segment.start),
-                          style: Theme.of(context).textTheme.labelMedium),
-                      title: _showOriginal ? Text(segment.original) : null,
-                      subtitle: _showTranslated && segment.translated.isNotEmpty
-                          ? Text(segment.translated, textDirection: TextDirection.rtl)
+            : ValueListenableBuilder<Duration>(
+              valueListenable: _position,
+              builder: (context, position, _) {
+                final activeId = _activeSegmentAt(position)?.id;
+                return ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final segment = filtered[index];
+                    final isActive = activeId == segment.id;
+                    return Card(
+                      color: isActive
+                          ? Theme.of(context).colorScheme.primaryContainer
                           : null,
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(isActive ? Icons.graphic_eq : Icons.play_arrow),
-                        IconButton(
-                          tooltip: 'تحرير المقطع',
-                          onPressed: _busy ? null : () => _editSegment(segment),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                        ),
-                      ]),
-                    ),
-                  );
-                },
-              ),
+                      child: ListTile(
+                        onTap: () => _seekTo(segment),
+                        leading: Text(_time(segment.start),
+                            style: Theme.of(context).textTheme.labelMedium),
+                        title: _showOriginal ? Text(segment.original) : null,
+                        subtitle: _showTranslated && segment.translated.isNotEmpty
+                            ? Text(segment.translated, textDirection: TextDirection.rtl)
+                            : null,
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(isActive ? Icons.graphic_eq : Icons.play_arrow),
+                          IconButton(
+                            tooltip: 'تحرير المقطع',
+                            onPressed: _busy ? null : () => _editSegment(segment),
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                          ),
+                        ]),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
       ),
     ]);
   }
