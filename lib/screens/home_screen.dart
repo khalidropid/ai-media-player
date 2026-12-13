@@ -25,6 +25,7 @@ import '../services/transcript_export.dart';
 import '../services/share_intent_service.dart';
 import 'settings_screen.dart';
 import 'ask_video_sheet.dart';
+import 'learning_mode_sheet.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -791,6 +792,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return '${two(d.inMinutes)}:${two(d.inSeconds.remainder(60))}';
   }
 
+  Future<void> _openLearningMode() async {
+    if (_segments.isEmpty || _sourceKey.isEmpty) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => LearningModeSheet(
+        title: _title,
+        segments: List<MediaSegment>.unmodifiable(_segments),
+        onGenerate: (action, question, difficulty) =>
+            _repository.generateLearning(
+          mediaId: _sourceKey,
+          action: action,
+          segments: List<MediaSegment>.unmodifiable(_segments),
+          question: question,
+          language: _targetLanguage,
+          difficulty: difficulty,
+        ),
+        onSeek: (seconds) {
+          _player.seek(Duration(milliseconds: (seconds * 1000).round()));
+        },
+      ),
+    );
+  }
+
   Widget _buildHomeTab(BuildContext context) {
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -1017,6 +1043,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   onPressed: _busy ? null : _translate,
                   icon: const Icon(Icons.translate),
                   label: const Text('ترجمة المقاطع'),
+                ),
+              if (_segments.isNotEmpty)
+                FilledButton.icon(
+                  onPressed: _busy ? null : _openLearningMode,
+                  icon: const Icon(Icons.school_outlined),
+                  label: const Text('وضع التعلّم'),
                 ),
             ]),
           ),
