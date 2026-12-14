@@ -801,7 +801,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       builder: (sheetContext) => LearningModeSheet(
         title: _title,
         segments: List<MediaSegment>.unmodifiable(_segments),
-        onGenerate: (action, question, difficulty) =>
+        onGenerate: (action, question, difficulty, onProgress) =>
             _repository.generateLearning(
           mediaId: _sourceKey,
           action: action,
@@ -809,6 +809,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           question: question,
           language: _targetLanguage,
           difficulty: difficulty,
+          onProgress: onProgress,
         ),
         onSeek: (seconds) {
           _player.seek(Duration(milliseconds: (seconds * 1000).round()));
