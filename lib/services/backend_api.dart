@@ -408,11 +408,11 @@ class BackendApi {
 
       final partials = <Map<String, dynamic>>[];
       final cacheKeys = <String>[];
-      onProgress?.call(0, chunks.length, 'تجهيز أجزاء الدرس');
+      onProgress?.call(0, chunks.length + 1, 'تجهيز أجزاء الدرس');
       for (var index = 0; index < chunks.length; index++) {
         final chunk = chunks[index];
         final chunkCount = action == 'quiz'
-            ? (questionCount / chunks.length).ceil().clamp(1, questionCount)
+            ? (questionCount / chunks.length).ceil().clamp(1, questionCount).toInt()
             : questionCount;
         final key = jsonEncode({
           'media_id': mediaId,
@@ -420,6 +420,7 @@ class BackendApi {
           'question': question?.trim() ?? '',
           'language': language,
           'difficulty': difficulty,
+          'question_count': chunkCount,
           'segments': chunk.map((segment) => segment.toJson()).toList(),
         });
         cacheKeys.add(key);
@@ -434,14 +435,14 @@ class BackendApi {
         partials.add(result);
         onProgress?.call(
           index + 1,
-          chunks.length,
+          chunks.length + 1,
           'تحليل الجزء ${index + 1} من ${chunks.length}',
         );
       }
 
       onProgress?.call(
         chunks.length,
-        chunks.length,
+        chunks.length + 1,
         'دمج النتائج وإنشاء الدرس النهائي',
       );
       final finalResult = await _learningPost(
@@ -456,8 +457,8 @@ class BackendApi {
         _learningChunkCache.remove(key);
       }
       onProgress?.call(
-        chunks.length,
-        chunks.length,
+        chunks.length + 1,
+        chunks.length + 1,
         'اكتمل إعداد الدرس',
       );
       return finalResult;
