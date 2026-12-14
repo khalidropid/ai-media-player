@@ -73,6 +73,7 @@ class BackendMediaRepository implements MediaRepository {
     String language = 'Arabic',
     String difficulty = 'beginner',
     int questionCount = 5,
+    void Function(int completed, int total, String stage)? onProgress,
   }) =>
       _api.generateLearning(
         mediaId: mediaId,
@@ -82,6 +83,7 @@ class BackendMediaRepository implements MediaRepository {
         language: language,
         difficulty: difficulty,
         questionCount: questionCount,
+        onProgress: onProgress,
       );
 
   @override
