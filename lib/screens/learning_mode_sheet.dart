@@ -6,6 +6,7 @@ typedef LearningGenerate = Future<Map<String, dynamic>> Function(
   String action,
   String question,
   String difficulty,
+  void Function(int completed, int total, String stage)? onProgress,
 );
 
 class LearningModeSheet extends StatefulWidget {
@@ -33,6 +34,9 @@ class _LearningModeSheetState extends State<LearningModeSheet> {
   Map<String, dynamic>? _result;
   bool _loading = false;
   String? _error;
+  int _completedChunks = 0;
+  int _totalChunks = 0;
+  String? _progressMessage;
 
   static const _actions = <String, String>{
     'summary': 'ملخص الدرس',
@@ -55,6 +59,9 @@ class _LearningModeSheetState extends State<LearningModeSheet> {
     }
     setState(() {
       _loading = true;
+      _completedChunks = 0;
+      _totalChunks = 0;
+      _progressMessage = null;
       _error = null;
       _result = null;
     });
@@ -63,6 +70,14 @@ class _LearningModeSheetState extends State<LearningModeSheet> {
         _action,
         _question.text.trim(),
         _difficulty,
+        (completed, total, stage) {
+          if (!mounted) return;
+          setState(() {
+            _completedChunks = completed;
+            _totalChunks = total;
+            _progressMessage = stage;
+          });
+        },
       );
       if (mounted) setState(() => _result = result);
     } catch (error) {
@@ -182,8 +197,23 @@ class _LearningModeSheetState extends State<LearningModeSheet> {
                               width: 18, height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2))
                           : const Icon(Icons.auto_awesome),
-                      label: Text(_loading ? 'جارٍ إعداد المحتوى...' : 'ابدأ التعلّم'),
+                      label: Text(_loading && _totalChunks > 1
+                          ? 'جارٍ تحليل $_completedChunks من $_totalChunks...'
+                          : _loading ? 'جارٍ إعداد المحتوى...' : 'ابدأ التعلّم'),
                     ),
+                    if (_loading && _totalChunks > 1) ...[
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(_progressMessage ?? 'جارٍ تحليل أجزاء الدرس'),
+                      ),
+                      const SizedBox(height: 6),
+                      LinearProgressIndicator(
+                        value: _totalChunks == 0
+                            ? null
+                            : _completedChunks / _totalChunks,
+                      ),
+                    ],
                     if (_error != null) ...[
                       const SizedBox(height: 10),
                       Text(_error!,
