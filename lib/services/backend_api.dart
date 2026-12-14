@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -12,6 +13,7 @@ class BackendApi {
   final SettingsStore settings;
 
   String? lastSourceLanguage;
+  final Map<String, Map<String, dynamic>> _learningChunkCache = {};
 
   Future<Dio> _client() async {
     final base = await settings.baseUrl();
@@ -306,6 +308,64 @@ class BackendApi {
     }
   }
 
+  List<List<MediaSegment>> _splitLearningSegments(
+    List<MediaSegment> segments,
+  ) {
+    const maxChunkChars = 18000;
+    final chunks = <List<MediaSegment>>[];
+    var current = <MediaSegment>[];
+    var currentChars = 0;
+
+    for (final segment in segments) {
+      final segmentChars = jsonEncode(segment.toJson()).length;
+      if (segmentChars > maxChunkChars) {
+        throw Exception('يوجد مقطع نصي أطول من الحد المسموح لمعالجته.');
+      }
+      if (current.isNotEmpty && currentChars + segmentChars > maxChunkChars) {
+        chunks.add(List<MediaSegment>.unmodifiable(current));
+        final overlap = current.last;
+        final overlapChars = jsonEncode(overlap.toJson()).length;
+        current = overlapChars + segmentChars <= maxChunkChars
+            ? <MediaSegment>[overlap]
+            : <MediaSegment>[];
+        currentChars = current.isEmpty ? 0 : overlapChars;
+      }
+      current.add(segment);
+      currentChars += segmentChars;
+    }
+    if (current.isNotEmpty) chunks.add(List<MediaSegment>.unmodifiable(current));
+    return chunks;
+  }
+
+  Future<Map<String, dynamic>> _learningPost(
+    Dio client,
+    String path,
+    Map<String, dynamic> data,
+  ) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final response = await client.post(path, data: data);
+        final payload = _payload(response.data);
+        if (payload is! Map) {
+          throw Exception('استجابة غير متوقعة من وضع التعلّم');
+        }
+        return Map<String, dynamic>.from(payload);
+      } on DioException catch (error) {
+        final code = error.response?.statusCode;
+        final retryable = code == 429 || code == 502 || code == 503;
+        if (!retryable || attempt == 2) rethrow;
+        final header = error.response?.headers.value('retry-after');
+        final seconds = (double.tryParse(header ?? '') ??
+                (2 << attempt).toDouble())
+            .clamp(1.0, 60.0);
+        await Future<void>.delayed(
+          Duration(milliseconds: (seconds * 1000).round()),
+        );
+      }
+    }
+    throw Exception('تعذرت معالجة جزء من الدرس بعد عدة محاولات.');
+  }
+
   Future<Map<String, dynamic>> generateLearning({
     required String mediaId,
     required String action,
@@ -314,27 +374,99 @@ class BackendApi {
     String language = 'Arabic',
     String difficulty = 'beginner',
     int questionCount = 5,
+    void Function(int completed, int total, String stage)? onProgress,
   }) async {
     try {
+      if (segments.isEmpty) throw Exception('لا توجد مقاطع نصية للتعلّم.');
       final client = await _client();
-      final response = await client.post(
-        '/api/v1/learning',
-        data: {
+      final chunks = _splitLearningSegments(segments);
+      if (chunks.length > 16) {
+        throw Exception(
+          'هذا الدرس يتجاوز الحد الحالي (16 جزءاً). قسّمه إلى درسين ثم أعد المحاولة.',
+        );
+      }
+
+      Map<String, dynamic> requestFor(
+        List<MediaSegment> rows,
+        int count, {
+        String? actionOverride,
+      }) => {
+        'media_id': mediaId,
+        'action': actionOverride ?? action,
+        'segments': rows.map((segment) => segment.toJson()).toList(),
+        if (question != null && question.trim().isNotEmpty)
+          'question': question.trim(),
+        'language': language,
+        'difficulty': difficulty,
+        'question_count': count,
+      };
+
+      if (chunks.length == 1) {
+        onProgress?.call(1, 1, 'تحليل الدرس');
+        return await _learningPost(
+          client,
+          '/api/v1/learning',
+          requestFor(chunks.single, questionCount),
+        );
+      }
+
+      final partials = <Map<String, dynamic>>[];
+      final cacheKeys = <String>[];
+      onProgress?.call(0, chunks.length + 1, 'تجهيز أجزاء الدرس');
+      for (var index = 0; index < chunks.length; index++) {
+        final chunk = chunks[index];
+        final chunkAction = action == 'explain' ? 'summary' : action;
+        final chunkCount = action == 'quiz'
+            ? (questionCount / chunks.length).ceil().clamp(1, questionCount).toInt()
+            : questionCount;
+        final key = jsonEncode({
           'media_id': mediaId,
-          'action': action,
-          'segments': segments.map((segment) => segment.toJson()).toList(),
-          if (question != null && question.trim().isNotEmpty)
-            'question': question.trim(),
+          'action': chunkAction,
+          'question': action == 'explain' ? '' : question?.trim() ?? '',
           'language': language,
           'difficulty': difficulty,
-          'question_count': questionCount,
+          'question_count': chunkCount,
+          'segments': chunk.map((segment) => segment.toJson()).toList(),
+        });
+        cacheKeys.add(key);
+        final cached = _learningChunkCache[key];
+        final result = cached ??
+            await _learningPost(
+              client,
+              '/api/v1/learning',
+              requestFor(chunk, chunkCount, actionOverride: chunkAction),
+            );
+        _learningChunkCache[key] = result;
+        partials.add(result);
+        onProgress?.call(
+          index + 1,
+          chunks.length + 1,
+          'تحليل الجزء ${index + 1} من ${chunks.length}',
+        );
+      }
+
+      onProgress?.call(
+        chunks.length,
+        chunks.length + 1,
+        'دمج النتائج وإنشاء الدرس النهائي',
+      );
+      final finalResult = await _learningPost(
+        client,
+        '/api/v1/learning/synthesize',
+        {
+          ...requestFor(segments, questionCount),
+          'partials': partials,
         },
       );
-      final payload = _payload(response.data);
-      if (payload is! Map) {
-        throw Exception('استجابة غير متوقعة من وضع التعلّم');
+      for (final key in cacheKeys) {
+        _learningChunkCache.remove(key);
       }
-      return Map<String, dynamic>.from(payload);
+      onProgress?.call(
+        chunks.length + 1,
+        chunks.length + 1,
+        'اكتمل إعداد الدرس',
+      );
+      return finalResult;
     } catch (error) {
       throw Exception(_serverError(error));
     }

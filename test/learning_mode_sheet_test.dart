@@ -18,7 +18,7 @@ void main() {
                 original: 'Neural networks learn patterns from data.',
               ),
             ],
-            onGenerate: (action, question, difficulty) async => {
+            onGenerate: (action, question, difficulty, onProgress) async => {
               'action': action,
               'title': 'الشبكات العصبية',
               'summary': 'تتعلم الشبكات العصبية الأنماط من البيانات.',

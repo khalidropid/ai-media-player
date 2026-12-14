@@ -36,6 +36,7 @@ Future<List<MediaSegment>> translate(
     String language = 'Arabic',
     String difficulty = 'beginner',
     int questionCount = 5,
+    void Function(int completed, int total, String stage)? onProgress,
   });
   Future<String> export(List<MediaSegment> segments, String format);
 }
