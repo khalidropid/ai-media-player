@@ -386,9 +386,13 @@ class BackendApi {
         );
       }
 
-      Map<String, dynamic> requestFor(List<MediaSegment> rows, int count) => {
+      Map<String, dynamic> requestFor(
+        List<MediaSegment> rows,
+        int count, {
+        String? actionOverride,
+      }) => {
         'media_id': mediaId,
-        'action': action,
+        'action': actionOverride ?? action,
         'segments': rows.map((segment) => segment.toJson()).toList(),
         if (question != null && question.trim().isNotEmpty)
           'question': question.trim(),
@@ -411,13 +415,14 @@ class BackendApi {
       onProgress?.call(0, chunks.length + 1, 'تجهيز أجزاء الدرس');
       for (var index = 0; index < chunks.length; index++) {
         final chunk = chunks[index];
+        final chunkAction = action == 'explain' ? 'summary' : action;
         final chunkCount = action == 'quiz'
             ? (questionCount / chunks.length).ceil().clamp(1, questionCount).toInt()
             : questionCount;
         final key = jsonEncode({
           'media_id': mediaId,
-          'action': action,
-          'question': question?.trim() ?? '',
+          'action': chunkAction,
+          'question': action == 'explain' ? '' : question?.trim() ?? '',
           'language': language,
           'difficulty': difficulty,
           'question_count': chunkCount,
@@ -429,7 +434,7 @@ class BackendApi {
             await _learningPost(
               client,
               '/api/v1/learning',
-              requestFor(chunk, chunkCount),
+              requestFor(chunk, chunkCount, actionOverride: chunkAction),
             );
         _learningChunkCache[key] = result;
         partials.add(result);
