@@ -8,6 +8,16 @@ import 'package:ai_media_player/models/media_segment.dart';
 import 'package:ai_media_player/services/backend_api.dart';
 import 'package:ai_media_player/services/settings_store.dart';
 
+class _DirectHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    final client = super.createHttpClient(context);
+    // CI runners may define HTTP(S)_PROXY. Keep loopback test traffic local.
+    client.findProxy = (_) => 'DIRECT';
+    return client;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -16,8 +26,11 @@ void main() {
   late List<Map<String, dynamic>> learningRequests;
   late List<Map<String, dynamic>> synthesisRequests;
   var failFirstSynthesis = false;
+  HttpOverrides? previousOverrides;
 
   setUp(() async {
+    previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = _DirectHttpOverrides();
     SharedPreferences.setMockInitialValues({});
     learningRequests = [];
     synthesisRequests = [];
@@ -87,6 +100,7 @@ void main() {
 
   tearDown(() async {
     await server.close(force: true);
+    HttpOverrides.global = previousOverrides;
   });
 
   List<MediaSegment> longLesson() => List.generate(
